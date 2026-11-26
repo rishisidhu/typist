@@ -12,12 +12,24 @@ Open `prototype/index.html` in a Chromium-based browser (Chrome, Edge, Arc). No 
 
 | Shortcut | Action |
 | --- | --- |
-| ⌘ O | Sheets: open, create or discard pages |
-| ⌥ ⌘ N | New sheet |
+| ⌘ O | Pages of the current document |
+| ⌥ ⌘ N | New page (inserts a page break at the cursor) |
 | ⌘ . | Settings |
 | ⌘ ⇧ E | Switch eraser (correction fluid / vanishing ink) |
 | ⌘ ⇧ F | Fullscreen |
 | ⌥ ⌘ . | Fine-tuning panel (development) |
 
-The left roller knob opens the sheets, the right knob opens settings, and the lamp switches the light.
-Scrolling turns the roller: it moves the cursor line by line and the paper follows.
+The left roller knob opens the pages, the right knob opens settings, the lever starts a new page,
+and the lamp switches the light. Scrolling turns the roller: it moves the cursor line by line and
+the paper follows. Moving the mouse shows a shortcut bar; typing hides it.
+
+## Documents and pages
+
+A document is a single Markdown file. Pages are computed from the layout: a page holds 40 lines
+of 62 characters (A4 at 1.5 line spacing), and the next page feeds in automatically when it is full.
+Only page breaks inserted by the user are written to the file, using the snippet Obsidian's PDF
+export already honours:
+
+```html
+<div style="page-break-after: always; break-after: page;"></div>
+```

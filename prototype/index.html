@@ -29,7 +29,7 @@
   /* ---------- the sheet of paper ---------- */
   #page {
     position: fixed; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
-    width: min(78ch, 94vw); z-index: 1;
+    width: 74ch; z-index: 1;   /* 62 columns plus 6ch margins: A4 at 10 characters per inch */
     font-family: var(--font); font-size: var(--fs);
   }
   #under { position: absolute; inset: 0; pointer-events: none; }
@@ -41,6 +41,11 @@
     box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 -2px 3px rgba(0,0,0,.10), 0 14px 50px rgba(0,0,0,.45);
     border-radius: 1px;
   }
+  #sheet::after {   /* page number in the top margin */
+    content: attr(data-page); position: absolute; top: 1.2em; right: 6ch;
+    font-size: .8em; color: rgba(38,34,29,.38);
+  }
+  #memClip { position: absolute; inset: 0; }
   /* Lamp light is composited above the paper and below the text. */
   #lightIn { position: absolute; top: 0; height: 100vh; left: calc(50% - 50vw); width: 100vw; overflow: hidden; }
   #cone-wrap, #hot {
@@ -146,6 +151,10 @@
   }
   #machine .knob.l { left: 4px; } #machine .knob.r { right: 4px; }
   #machine .knob { cursor: pointer; transition: filter .2s; }
+  /* Machine visibility setting */
+  body.machine-roller #machine .kb { display: none; }
+  body.machine-paper #machine, body.machine-paper #armLayer { display: none; }
+  body.machine-paper #tguide { width: 14px; height: 2px; clip-path: none; filter: none; background: rgba(38,34,29,.35); }
   /* Paper lever (right side): pulling it replaces the sheet. */
   #machine .lever {
     position: absolute; right: 21px; top: -44px; width: 4px; height: 42px; border-radius: 2px;
@@ -302,15 +311,16 @@
   }
   #sheetRow::-webkit-scrollbar { display: none; }
   .sheet-card {
-    flex: none; position: relative; width: 180px; height: 232px; padding: 20px 18px; border-radius: 1px;
+    flex: none; position: relative; width: 180px; height: 254px; padding: 22px 18px; border-radius: 1px;
     box-shadow: 0 12px 32px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.3);
-    cursor: pointer; overflow: hidden; color: var(--ink);
+    cursor: pointer; color: var(--ink);
     transition: transform .22s cubic-bezier(.2,.8,.3,1), box-shadow .22s, filter .22s;
     filter: brightness(.8);
   }
-  .sheet-card .pv { font: 7.5px/1.6 var(--font); white-space: pre-wrap; overflow-wrap: break-word; height: 170px; overflow: hidden; }
+  /* thumbnail: the page at true proportions, 62 columns by 40 lines */
+  .sheet-card .pv { font: 3.85px/1.35 var(--font); white-space: pre-wrap; overflow-wrap: break-word; height: 210px; overflow: hidden; }
   .sheet-card .meta {
-    position: absolute; left: 18px; right: 18px; bottom: 14px;
+    position: absolute; left: 0; right: 0; bottom: -24px; text-align: center; color: rgba(236,226,210,.6) !important;
     font: 500 8.5px/1.3 ui-sans-serif, -apple-system, sans-serif; letter-spacing: .14em; text-transform: uppercase;
     color: rgba(38,34,29,.42);
   }
@@ -321,11 +331,6 @@
     font: 400 12px/1 var(--font); letter-spacing: .3em; text-transform: uppercase;
   }
   .sheet-card.new.sel { box-shadow: inset 0 0 0 1px rgba(241,236,226,.8); }
-  .sheet-card .arm {
-    position: absolute; inset: 0; display: none; place-items: center; text-align: center; padding: 20px;
-    background: rgba(241,236,226,.92); font: 500 9px/1.6 ui-sans-serif, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #8a3b2e;
-  }
-  .sheet-card.arming .arm { display: grid; }
   #sheets > .foot { padding-bottom: 26px; color: rgba(236,226,210,.55); }
   #panel {
     position: fixed; top: 16px; right: 16px; z-index: 7; width: 300px; max-height: calc(100vh - 32px);
@@ -356,7 +361,7 @@
     <div id="under">
       <div id="sheetLayer"><div id="sheet"></div></div>
       <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div></div>
-      <div id="memory"></div>
+      <div id="memClip"><div id="memory"></div></div>
     </div>
     <textarea id="ta" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Page"></textarea>
     <div id="fx"><div id="content"></div></div>
@@ -367,8 +372,8 @@
   <div id="machine" aria-hidden="true">
     <div class="body"></div>
     <div class="roller"></div>
-    <div class="knob l" title="Sheets"></div><div class="knob r" title="Settings"></div>
-    <div class="lever" title="New sheet"></div>
+    <div class="knob l" title="Pages"></div><div class="knob r" title="Settings"></div>
+    <div class="lever" title="New page"></div>
     <div class="bail"><i></i><i></i></div>
     <div class="kb" id="kb"></div>
   </div>
@@ -378,12 +383,12 @@
   <div id="lamp" title="Lamp"></div>
 
   <nav id="hint">
-    <span data-act="sheets">Sheets<i>⌘O</i></span><b>·</b><span data-act="new">New sheet<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span>
+    <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span>
   </nav>
   <div class="overlay" id="cardOv" tabindex="-1"><div id="card" class="paperish"></div></div>
   <div class="overlay" id="sheets" tabindex="-1">
     <div id="sheetRow"></div>
-    <div class="foot">← → choose &nbsp;·&nbsp; return open &nbsp;·&nbsp; ⌫ discard &nbsp;·&nbsp; esc back</div>
+    <div class="foot">← → choose &nbsp;·&nbsp; return open &nbsp;·&nbsp; esc back</div>
   </div>
   <div id="toast"></div>
   <div id="panel" role="dialog" aria-label="Tuning"></div>
@@ -393,7 +398,7 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
   const ta = $('#ta'), page = $('#page'), content = $('#content'), memory = $('#memory');
-  const sheetLayer = $('#sheetLayer'), sheet = $('#sheet');
+  const sheetLayer = $('#sheetLayer'), sheet = $('#sheet'), fx = $('#fx'), memClip = $('#memClip');
   const panel = $('#panel'), lamp = $('#lamp'), bar = $('#typebar'), tguide = $('#tguide'), machine = $('#machine');
   const toastEl = $('#toast');
 
@@ -404,7 +409,7 @@
     backspace: 'fluid', fixMs: 300, fluidHoldMs: 1400, inkMemory: false,
     lamp: true, lampHead: true, warmth: 1.1, shade: .5, spread: 140,
     sound: true, volume: .45,
-    fontSize: 20, showCaret: false, motion: !reduceMotion, pasteMs: 1000,
+    fontSize: 20, showCaret: false, motion: !reduceMotion, pasteMs: 1000, machine: 'full',
   };
   const PRESETS = {
     day:   { warmth: .8,  shade: .12, spread: 170 },
@@ -437,6 +442,7 @@
     ['volume', 'Volume', 0, 1, .01, ''],
     ['sec', 'Page'],
     ['fontSize', 'Type size', 14, 30, 1, 'px'],
+    ['machine', 'Machine', [['full', 'Full'], ['roller', 'Roller only'], ['paper', 'Paper only']]],
     ['showCaret', 'Show text caret'],
     ['motion', 'Animations'],
     ['pasteMs', 'Paste types out over', 0, 3000, 50, 'ms'],
@@ -444,9 +450,9 @@
 
   function buildPanel() {
     panel.innerHTML = `<h2>Typist · feel prototype</h2>
-      <p class="sub"><kbd>⌥ ⌘ .</kbd> this panel · <kbd>⌘ .</kbd> settings · <kbd>⌘ O</kbd> sheets<br>
-      <kbd>⌥ ⌘ N</kbd> new sheet · <kbd>⌘ ⇧ E</kbd> eraser · <kbd>⌘ ⇧ F</kbd> fullscreen<br>
-      Left knob: sheets · right knob: settings · lever: new sheet · lamp: light</p>`;
+      <p class="sub"><kbd>⌥ ⌘ .</kbd> this panel · <kbd>⌘ .</kbd> settings · <kbd>⌘ O</kbd> pages<br>
+      <kbd>⌥ ⌘ N</kbd> new page · <kbd>⌘ ⇧ E</kbd> eraser · <kbd>⌘ ⇧ F</kbd> fullscreen<br>
+      Left knob: pages · right knob: settings · lever: new page · lamp: light</p>`;
     for (const item of SCHEMA) {
       if (item[0] === 'sec') { panel.insertAdjacentHTML('beforeend', `<div class="sec">${item[1]}</div>`); continue; }
       const [k, label, a, b, step, unit] = item;
@@ -473,7 +479,7 @@
     btn('Day', () => preset('day')); btn('Dusk', () => preset('dusk')); btn('Night', () => preset('night'));
     btn('Clear ink memory', () => { memory.innerHTML = ''; ta.focus(); });
     btn('Reset settings', () => { S = { ...DEFAULTS }; commit(); buildPanel(); });
-    btn('New sheet', () => { panel.classList.remove('open'); openSheet(null); });
+    btn('New page', () => { panel.classList.remove('open'); ta.focus(); newPage(); });
     panel.appendChild(btns);
   }
   function preset(name) { Object.assign(S, PRESETS[name]); commit(); buildPanel(); }
@@ -486,18 +492,24 @@
   }
 
   /* ---------------- geometry ---------------- */
-  let LH = 32, CW = 12, PAD = 0, TYPE_Y = 0, ROLLER_Y = 0;
+  let LH = 32, CW = 12, PAD = 0, TYPE_Y = 0, ROLLER_Y = 0, FS = 20;
+  const COLS_WITH_MARGINS = 74, CH_RATIO = .6;   // monospace advance width / font size
   function apply() {
     const root = document.documentElement.style;
     root.setProperty('--cone', Math.min(1, S.warmth));
     root.setProperty('--hot', Math.max(0, Math.min(1, (S.warmth - .4) / 1.2)));
     root.setProperty('--shade', S.shade);
     root.setProperty('--spread', S.spread);
-    root.setProperty('--fs', S.fontSize + 'px');
-    LH = Math.round(S.fontSize * 1.6);
+    // The page is always 62 columns wide; the type size shrinks if the window is too narrow.
+    // In paper-only mode the page grows to fill most of the width.
+    const fitFs = (frac) => Math.floor((innerWidth * frac) / (COLS_WITH_MARGINS * CH_RATIO));
+    FS = Math.min(S.fontSize, fitFs(.94));
+    if (S.machine === 'paper') FS = Math.max(FS, Math.min(30, fitFs(.86)));
+    root.setProperty('--fs', FS + 'px');
+    LH = Math.round(FS * 1.6);
     ta.style.lineHeight = LH + 'px';
     // the typing line is fixed on screen; the roller sits right under it
-    TYPE_Y = Math.round(innerHeight * S.typeLine);
+    TYPE_Y = Math.round(innerHeight * (S.machine === 'full' ? S.typeLine : S.machine === 'roller' ? .7 : .78));
     ROLLER_Y = TYPE_Y + LH + 3;
     root.setProperty('--roller-top', ROLLER_Y + 'px');
     ta.style.paddingTop = TYPE_Y + 'px';
@@ -506,15 +518,14 @@
     cl.toggle('show-caret', S.showCaret);
     cl.toggle('no-lamp', !S.lamp);
     cl.toggle('no-lamp-head', !S.lampHead);
+    cl.toggle('machine-roller', S.machine === 'roller');
+    cl.toggle('machine-paper', S.machine === 'paper');
     if (master) master.gain.value = S.volume;
     syncMirror();
     layoutSheet();
     updateCaret({ instant: true });
   }
-  function layoutSheet() {
-    sheet.style.top = (PAD - 2.2 * LH) + 'px';               // a top margin above the first line
-    sheet.style.height = (ta.scrollHeight + innerHeight) + 'px';
-  }
+  function layoutSheet() { paginate(); applyPage(); }
 
   /* ---------------- text measurement (mirror div) ---------------- */
   const mirror = document.createElement('div');
@@ -638,8 +649,14 @@
   let settingScroll = false;
   function setScroll(y) { settingScroll = true; ta.scrollTop = y; settingScroll = false; syncLayers(); }
   function syncLayers() {
-    const t = `translateY(${-ta.scrollTop}px)`;
+    const y = ta.scrollTop, t = `translateY(${-y}px)`;
     content.style.transform = t; memory.style.transform = t; sheetLayer.style.transform = t;
+    // Only the current page is visible: clip text and effects to its lines.
+    const [start, end] = pages[curPage] || [0, 1];
+    const top = PAD + start * LH - y;   // the top margin stays blank
+    const bottom = curPage === pages.length - 1 ? 0 : Math.max(0, innerHeight - (PAD + end * LH - y));
+    const clip = `inset(${top}px -60px ${bottom}px -60px)`;
+    ta.style.clipPath = clip; fx.style.clipPath = clip; memClip.style.clipPath = clip;
   }
   ta.addEventListener('scroll', () => syncLayers());
 
@@ -649,7 +666,7 @@
   const pageLeft = () => page.getBoundingClientRect().left;
   function moveGuide(left, ms) {
     tguide.style.transitionDuration = ms + 'ms';
-    tguide.style.transform = `translate(${pageLeft() + left + CW / 2 - 17}px, ${ROLLER_Y - 4}px)`;
+    tguide.style.transform = `translate(${pageLeft() + left + CW / 2 - tguide.offsetWidth / 2}px, ${ROLLER_Y - 4}px)`;
   }
   /** Measure the caret, slide the guide to it and roll its line onto the roller. */
   function updateCaret({ fast = false, instant = false, holdGuide = false, noRoll = false } = {}) {
@@ -657,6 +674,11 @@
     const { caret } = measure(ta.value, idx, idx);
     const lineChanged = caret.top !== caretPos.top;
     caretPos = caret; caretIdx = idx;
+    const p = pageOfLine(lineOfTop(caret.top));
+    if (p !== curPage) {
+      if (instant || !S.motion || turning) { curPage = p; applyPage(); }
+      else turnPage(p > curPage ? 1 : -1);
+    }
     if (!holdGuide) moveGuide(caret.left, instant ? 0 : fast ? Math.min(55, S.glideMs) : S.glideMs);
     if (!noRoll) {
       // the live line is always the one sitting on the roller
@@ -762,7 +784,7 @@
   function ghost(text, left, top, cls = '', parent = content) {
     const g = document.createElement('span');
     g.className = 'ghost ' + cls; g.textContent = text;
-    Object.assign(g.style, { left: left + 'px', top: top + 'px', height: LH + 'px', lineHeight: LH + 'px', fontSize: S.fontSize + 'px' });
+    Object.assign(g.style, { left: left + 'px', top: top + 'px', height: LH + 'px', lineHeight: LH + 'px', fontSize: FS + 'px' });
     parent.appendChild(g);
     return g;
   }
@@ -884,97 +906,140 @@
     sfx.shimmer();
   }
 
-  /* ---------------- sheets ----------------
-     Sheets are stored in localStorage. Switching animates the current sheet out
-     and the target sheet in. In the Obsidian plugin a sheet maps to a note. */
-  let feeding = false;
-  const uid = () => Math.random().toString(36).slice(2, 10);
-  let sheets = JSON.parse(localStorage.getItem('typist.sheets') || 'null');
-  if (!sheets || !sheets.length) sheets = [{ id: uid(), text: localStorage.getItem('typist.text') || '', updated: Date.now() }];
-  let current = sheets.find((s) => s.id === localStorage.getItem('typist.current')) || sheets[0];
-  function persist() {
-    localStorage.setItem('typist.sheets', JSON.stringify(sheets));
-    localStorage.setItem('typist.current', current.id);
+  /* ---------------- document and pages ----------------
+     The manuscript is a single markdown document. Pages are derived from the layout:
+     each page holds PAGE_LINES lines of 62 columns (A4, 1.5 line spacing).
+     Explicit page breaks are stored as the page-break div used by Obsidian's PDF export;
+     inside the editor they are a form feed character (U+000C), which renders with no width. */
+  const PAGE_LINES = 40;
+  const BREAK_MD = '<div style="page-break-after: always; break-after: page;"></div>';
+  const BREAK_RE = /^[ \t]*<div\b[^>]*(?:page-break-after\s*:\s*always|break-after\s*:\s*page)[^>]*>\s*<\/div>[ \t]*$/gim;
+  const fromMarkdown = (md) => md.replace(BREAK_RE, '\f');
+  const toMarkdown = (t) => t.replace(/\f/g, BREAK_MD);
+  function loadDoc() {
+    const md = localStorage.getItem('typist.doc');
+    if (md != null) return fromMarkdown(md);
+    // Earlier prototype versions kept separate sheets; join them as pages of one document.
+    const old = JSON.parse(localStorage.getItem('typist.sheets') || 'null');
+    if (old && old.length) {
+      return old.sort((x, y) => x.updated - y.updated).map((x) => x.text).filter((t) => t.trim()).join('\n\f\n');
+    }
+    return localStorage.getItem('typist.text') || '';
   }
-  function flushSave() {
-    clearTimeout(saveTimer);
-    if (current.text !== ta.value) { current.text = ta.value; current.updated = Date.now(); }
-    persist();
+  function saveNow() { clearTimeout(saveTimer); localStorage.setItem('typist.doc', toMarkdown(ta.value)); }
+
+  let pages = [[0, 1]], curPage = 0, turning = false;
+  const lineOfTop = (top) => Math.round((top - PAD) / LH);
+  const pageOfLine = (l) => { for (let i = pages.length - 1; i > 0; i--) if (l >= pages[i][0]) return i; return 0; };
+  /** Split the laid-out text into pages of [startLine, endLine). */
+  function paginate() {
+    const text = ta.value;
+    const total = lineOfTop(measure(text, text.length, text.length).caret.top) + 1;
+    const hard = [];
+    for (let i = text.indexOf('\f'); i !== -1; i = text.indexOf('\f', i + 1)) hard.push(lineOfTop(measure(text, i, i).caret.top) + 1);
+    pages = [];
+    let start = 0;
+    for (const stop of [...hard, Infinity]) {
+      const segEnd = Math.min(stop, total);
+      while (segEnd - start > PAGE_LINES) { pages.push([start, start + PAGE_LINES]); start += PAGE_LINES; }
+      if (stop === Infinity) { pages.push([start, Math.max(segEnd, start + 1)]); break; }
+      pages.push([start, stop]); start = stop;
+    }
+    curPage = Math.min(curPage, pages.length - 1);
   }
-  function loadCurrent() {
-    ta.value = current.text; memory.innerHTML = '';
-    ta.setSelectionRange(ta.value.length, ta.value.length);
-    layoutSheet(); updateCaret({ instant: true });
+  /** Place the sheet under the current page and number it. */
+  function applyPage() {
+    const [start] = pages[curPage];
+    sheet.style.top = (PAD + (start - 2.2) * LH) + 'px';
+    sheet.style.height = ((PAGE_LINES + 4.4) * LH) + 'px';
+    sheet.dataset.page = pages.length > 1 ? String(curPage + 1) : '';
+    syncLayers();
   }
-  /** Roll the current sheet out of the top and feed `target` in (null = a fresh sheet). */
-  async function openSheet(target) {
-    if (feeding) return;
-    flushSave();
-    if (target === current) { ta.focus(); return; }
-    if (!target && !current.text.trim()) { toast('Already a blank sheet'); ta.focus(); return; }
-    feeding = true;
+  /** The finished page rolls out and the next one feeds in (or the reverse when going back). */
+  async function turnPage(dir) {
+    turning = true;
     sfx.feed();
-    if (S.motion) await page.animate([{ translate: '0 0' }, { translate: '0 -105vh' }], { duration: 520, easing: 'cubic-bezier(.5,0,.75,0)' }).finished;
-    if (!current.text.trim() && sheets.length > 1) sheets = sheets.filter((s) => s !== current);  // blank pages aren't kept
-    if (!target) { target = { id: uid(), text: '', updated: Date.now() }; sheets.unshift(target); }
-    current = target; persist();
-    loadCurrent();
-    if (S.motion) await page.animate([{ translate: '0 45vh' }, { translate: '0 0' }], { duration: 650, easing: 'cubic-bezier(.2,.7,.3,1)' }).finished;
-    feeding = false; ta.focus();
+    const out = page.animate([{ translate: '0 0' }, { translate: dir > 0 ? '0 -105vh' : '0 70vh' }],
+      { duration: 360, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' });
+    await out.finished;
+    curPage = pageOfLine(lineOfTop(caretPos.top));
+    applyPage(); rollTo(caretPos.top, 0);
+    const back = page.animate([{ translate: dir > 0 ? '0 45vh' : '0 -105vh' }, { translate: '0 0' }],
+      { duration: 480, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    out.cancel();
+    await back.finished;
+    turning = false;
+    updateCaret({ instant: true });
+  }
+  /** Insert an explicit page break at the cursor. */
+  function newPage() {
+    if (turning) return;
+    const v = ta.value, i = ta.selectionEnd;
+    if (!v.slice(v.lastIndexOf('\f', i - 1) + 1, i).trim()) { toast('Already a blank page'); return; }
+    ta.focus();
+    ta.setSelectionRange(i, i);
+    insertText((v[i - 1] !== '\n' ? '\n' : '') + '\f\n');
   }
 
-  /* the sheet stack: ⌘O (or the left knob) */
+  /* the page stack: ⌘O (or the left knob) */
   const sheetsOv = $('#sheets'), sheetRow = $('#sheetRow');
-  let pickItems = [], pick = 0, arming = -1;
+  let pickItems = [], pick = 0;
   const isOpen = (ov) => ov.classList.contains('open');
-  const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   const words = (t) => (t.trim() ? t.trim().split(/\s+/).length : 0);
+  /** Text and start index of every page, from a single layout pass. */
+  function pageTexts() {
+    const text = ta.value, firstIdx = [];
+    measure(text, 0, text.length).chars.forEach((c, i) => {
+      const l = lineOfTop(c.top);
+      if (firstIdx[l] === undefined) firstIdx[l] = i;
+    });
+    const idxOfLine = (l) => { for (let k = l; k < firstIdx.length; k++) if (firstIdx[k] !== undefined) return firstIdx[k]; return text.length; };
+    return pages.map(([a, b], i) => {
+      const from = idxOfLine(a), to = i === pages.length - 1 ? text.length : idxOfLine(b);
+      return { at: from, text: text.slice(from, to).replace(/\f/g, '') };
+    });
+  }
   function openPicker() {
-    flushSave(); closeCard();
-    pickItems = [null, ...[...sheets].sort((a, b) => b.updated - a.updated)];
-    pick = Math.max(0, pickItems.indexOf(current));
+    saveNow(); closeCard(); paginate();
+    pickItems = [...pageTexts(), null];
+    pick = curPage;
     renderPicker();
     sheetsOv.classList.add('open'); sheetsOv.focus();
   }
-  function closePicker() { if (!isOpen(sheetsOv)) return; sheetsOv.classList.remove('open'); arming = -1; ta.focus(); }
+  function closePicker() { if (!isOpen(sheetsOv)) return; sheetsOv.classList.remove('open'); ta.focus(); }
   function renderPicker() {
     sheetRow.innerHTML = '';
-    pickItems.forEach((s, i) => {
+    pickItems.forEach((pg, i) => {
       const c = document.createElement('div');
-      c.className = 'sheet-card' + (s ? ' paperish' : ' new') + (i === pick ? ' sel' : '') + (i === arming ? ' arming' : '');
-      if (!s) c.textContent = 'New sheet';
+      c.className = 'sheet-card' + (pg ? ' paperish' : ' new') + (i === pick ? ' sel' : '');
+      if (!pg) c.textContent = 'New page';
       else {
-        const pv = document.createElement('div'); pv.className = 'pv'; pv.textContent = s.text.slice(0, 900);
+        const pv = document.createElement('div'); pv.className = 'pv'; pv.textContent = pg.text;
         const meta = document.createElement('div'); meta.className = 'meta';
-        meta.textContent = `${fmtDate(s.updated)} · ${words(s.text)} words${s === current ? ' · open' : ''}`;
-        const arm = document.createElement('div'); arm.className = 'arm'; arm.textContent = 'Press ⌫ again to discard this sheet';
-        c.append(pv, meta, arm);
+        meta.textContent = `Page ${i + 1} · ${words(pg.text)} words${i === curPage ? ' · here' : ''}`;
+        c.append(pv, meta);
       }
       c.addEventListener('click', () => { pick = i; choosePick(); });
       sheetRow.appendChild(c);
     });
     sheetRow.children[pick]?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }
-  function choosePick() { const s = pickItems[pick]; closePicker(); openSheet(s); }
-  function discardPick() {
-    const s = pickItems[pick]; if (!s) return;
-    if (arming !== pick) { arming = pick; renderPicker(); return; }   // first press arms, second discards
-    sheets = sheets.filter((x) => x !== s);
-    if (!sheets.length) sheets = [{ id: uid(), text: '', updated: Date.now() }];
-    if (s === current) { current = sheets[0]; loadCurrent(); }
-    persist(); arming = -1;
-    pickItems = [null, ...[...sheets].sort((a, b) => b.updated - a.updated)];
-    pick = Math.min(pick, pickItems.length - 1);
-    renderPicker(); sfx.soft();
+  function choosePick() {
+    const pg = pickItems[pick];
+    closePicker();
+    const end = ta.value.length;
+    if (!pg) { ta.setSelectionRange(end, end); newPage(); return; }
+    if (pick === curPage) return;
+    const at = pick === pages.length - 1 ? end : pg.at;   // last page: continue where the text ends
+    ta.setSelectionRange(at, at);
+    updateCaret({});
   }
   function pickerKey(e) {
     e.preventDefault();
     if (e.key === 'Escape' || (mod(e) && e.code === 'KeyO')) return closePicker();
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { pick = Math.min(pickItems.length - 1, pick + 1); arming = -1; renderPicker(); sfx.ratchet(); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { pick = Math.max(0, pick - 1); arming = -1; renderPicker(); sfx.ratchet(); }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { pick = Math.min(pickItems.length - 1, pick + 1); renderPicker(); sfx.ratchet(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { pick = Math.max(0, pick - 1); renderPicker(); sfx.ratchet(); }
     else if (e.key === 'Enter' || e.key === ' ') choosePick();
-    else if (e.key === 'Backspace' || e.key === 'Delete') discardPick();
-    else if (arming !== -1) { arming = -1; renderPicker(); }
   }
   sheetsOv.addEventListener('click', (e) => { if (e.target === sheetsOv || e.target === sheetRow) closePicker(); });
 
@@ -995,6 +1060,8 @@
       set: (v) => { S.fontSize = { s: 17, m: 20, l: 24 }[v]; } },
     { label: 'White-out', get: () => (S.inkMemory ? 'keep' : 'fade'), choices: [['fade', 'Fades'], ['keep', 'Stays faintly']],
       set: (v) => { S.inkMemory = v === 'keep'; } },
+    { label: 'Machine', get: () => S.machine, choices: [['full', 'Full'], ['roller', 'Roller only'], ['paper', 'Paper only']],
+      set: (v) => { S.machine = v; } },
     { label: 'Motion', get: () => (S.motion ? 'on' : 'off'), choices: [['on', 'Full'], ['off', 'Still']],
       set: (v) => { S.motion = v === 'on'; } },
   ];
@@ -1147,7 +1214,7 @@
     if (isOpen(cardOv)) return cardKey(e);
     if (mod(e) && e.code === 'Period') { e.preventDefault(); openCard(); return; }
     if (mod(e) && e.code === 'KeyO') { e.preventDefault(); openPicker(); return; }
-    if (mod(e) && e.altKey && e.code === 'KeyN') { e.preventDefault(); openSheet(null); return; }
+    if (mod(e) && e.altKey && e.code === 'KeyN') { e.preventDefault(); newPage(); return; }
     if (mod(e) && e.shiftKey && e.code === 'KeyE') {
       e.preventDefault();
       S.backspace = S.backspace === 'fluid' ? 'vanish' : 'fluid'; commit(); buildPanel();
@@ -1163,7 +1230,6 @@
     hideHint();
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') goalLeft = null;
     if (!mod(e)) keyDown(e.code);                       // the matching key on the machine goes down
-    if (feeding) { e.preventDefault(); return; }
     if (pasting) flushPaste();
     if (e.isComposing) return;
     if (e.key === 'Tab') { e.preventDefault(); lastKey = ' '; insertText('    '); sfx.space(); return; }
@@ -1180,15 +1246,15 @@
   lamp.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus on the page
   lamp.addEventListener('click', () => { document.body.classList.toggle('lamp-unlit'); sfx.lamp(); });
   machine.addEventListener('mousedown', (e) => { e.preventDefault(); ta.focus(); });  // keep focus in the editor
-  machine.querySelector('.knob.l').addEventListener('click', openPicker);   // left knob: the sheets
+  machine.querySelector('.knob.l').addEventListener('click', openPicker);   // left knob: pages
   machine.querySelector('.knob.r').addEventListener('click', openCard);     // right knob: settings
   const lever = machine.querySelector('.lever');
-  lever.addEventListener('click', () => {                                     // lever: new sheet
-    if (feeding) return;
+  lever.addEventListener('click', () => {                                     // lever: new page
+    if (turning) return;
     sfx.ratchet();
     if (S.motion) lever.animate([{ rotate: '24deg' }, { rotate: '52deg', offset: .45 }, { rotate: '24deg' }],
       { duration: 460, easing: 'cubic-bezier(.3,.7,.4,1)' });
-    setTimeout(() => openSheet(null), S.motion ? 220 : 0);
+    setTimeout(newPage, S.motion ? 220 : 0);
   });
 
   /* The shortcut row appears when the mouse moves and fades when typing resumes. */
@@ -1212,15 +1278,15 @@
     if (!act) return;
     hideHint();
     if (act === 'sheets') openPicker();
-    else if (act === 'new') openSheet(null);
+    else if (act === 'new') { ta.focus(); newPage(); }
     else if (act === 'settings') openCard();
   });
 
   /* ---------------- persistence & boot ---------------- */
   let saveTimer = 0;
-  function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300); }
-  ta.value = current.text;
-  window.addEventListener('beforeunload', flushSave);
+  function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
+  ta.value = loadDoc();
+  window.addEventListener('beforeunload', saveNow);
 
   window.addEventListener('resize', () => apply());
   document.addEventListener('mousedown', (e) => {

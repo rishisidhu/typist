@@ -13,7 +13,7 @@
     --paper: #f1ece2;
     --ink: #26221d;
     --ink-strong: #0d0b09;
-    --fluid: #fbfcfd;
+    --fluid: #fde6d6;   /* correction fluid: a soft peach so it reads against bright paper */
     --magic: #c9a24a;
     --cone: 1;          /* main cone opacity */
     --hot: .5;          /* extra hot-spot under the lamp */
@@ -43,7 +43,7 @@
     border-radius: 1px;
   }
   #sheet::after {   /* page number in the top margin */
-    content: attr(data-page); position: absolute; top: 1.2em; right: 6ch;
+    content: attr(data-page); position: absolute; top: calc(var(--sheet-extra, 0px) + 1.2em); right: var(--side, 6ch);
     font-size: .8em; color: rgba(38,34,29,.38);
   }
   #memClip { position: absolute; inset: 0; }
@@ -92,14 +92,10 @@
     text-shadow: 0 0 .5px rgba(38,34,29,.65);
   }
   .ghost.stamp { color: var(--ink-strong); transform-origin: 50% 70%; }
-  /* Correction fluid in the shape of the letters: a cooler, chalkier white than the paper with a
-     faint raised edge, so it stays visible even where the lamp makes the paper nearly white. */
+  /* Correction fluid in the shape of the letters: a soft peach tint, no outline. */
   .ghost.fluid {
     color: var(--fluid); -webkit-text-stroke: 2.6px var(--fluid); paint-order: stroke fill;
-    text-shadow:
-      0 0 .6px rgba(70,62,52,.45),
-      0 .9px 1.2px rgba(60,50,40,.30),
-      0 -.5px .5px rgba(255,255,255,.9);
+    text-shadow: none;
   }
   .spark {
     position: absolute; width: 3px; height: 3px; border-radius: 50%;
@@ -176,6 +172,8 @@
   body.machine-roller #machine .lever { right: 13px; top: -40px; }
   /* Paper only: no machine; the typebar and guide rise from the bottom edge of the screen. */
   body.machine-paper #machine { display: none; }
+  body.machine-paper #page { width: 100vw; }
+  body.machine-paper #sheet { box-shadow: none; border-radius: 0; }
   body.machine-paper #hint, body.machine-paper #toast { color: rgba(38,34,29,.55); }
   /* Roller only: the bar is the bottom edge, so hints sit on the bar itself. */
   body.machine-roller #hint, body.machine-roller #toast { bottom: 5px; }
@@ -483,7 +481,7 @@
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DEFAULTS = {
     strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
-    backspace: 'fluid', fixMs: 300, fluidHoldMs: 1400, inkMemory: false,
+    backspace: 'fluid', fixMs: 300, fluidHoldMs: 750, inkMemory: false,
     lamp: true, lampHead: true, lampShape: 'spot', warmth: 1.1, shade: .5, spread: 140,
     sound: true, volume: .45,
     fontSize: 20, showCaret: false, motion: !reduceMotion, pasteMs: 1000, machine: 'full',
@@ -493,7 +491,9 @@
     dusk:  { warmth: 1.1, shade: .5,  spread: 140 },
     night: { warmth: 1.4, shade: .82, spread: 110 },
   };
-  let S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('typist.settings.v4') || '{}') };
+  const saved = JSON.parse(localStorage.getItem('typist.settings.v4') || '{}');
+  if (saved.fluidHoldMs === 1400) delete saved.fluidHoldMs;   // previous default; the shorter hold applies
+  let S = { ...DEFAULTS, ...saved };
   const saveSettings = () => localStorage.setItem('typist.settings.v4', JSON.stringify(S));
 
   const SCHEMA = [
@@ -594,6 +594,15 @@
     root.setProperty('--roller-top', ROLLER_Y + 'px');
     root.setProperty('--pool-y', Math.round(TYPE_Y + LH * .5) + 'px');
     ta.style.paddingTop = TYPE_Y + 'px';
+    // Paper only: the sheet spans the whole screen and the 62-column text block is centred on it.
+    if (S.machine === 'paper') {
+      const side = Math.max(FS * CH_RATIO * 6, (innerWidth - 62 * FS * CH_RATIO) / 2);
+      ta.style.paddingLeft = ta.style.paddingRight = side + 'px';
+      sheet.style.setProperty('--side', side + 'px');
+    } else {
+      ta.style.paddingLeft = ta.style.paddingRight = '';
+      sheet.style.removeProperty('--side');
+    }
     ta.style.paddingBottom = innerHeight + 'px';
     const cl = document.body.classList;
     cl.toggle('show-caret', S.showCaret);
@@ -746,7 +755,7 @@
     // The sheet ends where it wraps behind the roller (paper-only mode has no roller).
     const sheetTop = PAD + (start - 2.2) * LH, full = (PAGE_LINES + 4.4) * LH;
     const behindRoller = ROLLER_Y + 10 + y - sheetTop;
-    sheet.style.height = (S.machine === 'paper' ? full : Math.max(0, Math.min(full, behindRoller))) + 'px';
+    sheet.style.height = (S.machine === 'paper' ? full + 4000 + innerHeight : Math.max(0, Math.min(full, behindRoller))) + 'px';
   }
   ta.addEventListener('scroll', () => syncLayers());
 
@@ -965,7 +974,7 @@
       // below the text layer so new typing in the same spot appears on top of it.
       const wo = ghost(s.text, left, s.top, 'fluid');
       const keep = S.inkMemory ? .5 : 0;
-      const hold = linger ? S.fluidHoldMs : 0, fade = linger ? 900 : 260;
+      const hold = linger ? S.fluidHoldMs : 0, fade = linger ? 600 : 260;
       wo.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
         { duration: 110, delay: Math.max(0, cover - 20), easing: 'ease-out', fill: 'both' }).onfinish = () => {
         wo.getAnimations().forEach((x) => x.cancel());
@@ -1056,7 +1065,10 @@
   /** Place the sheet under the current page and number it. */
   function applyPage() {
     const [start] = pages[curPage];
-    sheet.style.top = (PAD + (start - 2.2) * LH) + 'px';
+    // In paper-only mode the sheet also extends above the page, so no desk shows at the top.
+    const extra = S.machine === 'paper' ? 4000 : 0;
+    sheet.style.top = (PAD + (start - 2.2) * LH - extra) + 'px';
+    sheet.style.setProperty('--sheet-extra', extra + 'px');
     sheet.dataset.page = pages.length > 1 ? String(curPage + 1) : '';
     syncLayers();
   }

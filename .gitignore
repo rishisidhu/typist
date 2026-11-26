@@ -7,3 +7,6 @@ inspiration/
 
 # Build output
 dist/
+
+# Local Obsidian test vault
+Typist test/

@@ -1,0 +1,6 @@
+.DS_Store
+node_modules/
+*.log
+
+# Reference material (third-party screenshots), kept local only
+inspiration/

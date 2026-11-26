@@ -1,0 +1,1176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Typist prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --room: #3f3831;
+    --paper: #f1ece2;
+    --ink: #26221d;
+    --ink-strong: #0d0b09;
+    --fluid: #fffdf6;
+    --magic: #c9a24a;
+    --cone: 1;          /* main cone opacity */
+    --hot: .5;          /* extra hot-spot under the lamp */
+    --shade: .5;        /* room darkness outside the cone */
+    --spread: 140;      /* cone width in vw */
+    --fs: 20px;         /* type size */
+    --roller-top: 70vh; /* set from JS: just under the typing line */
+    --font: "Courier Prime", "Courier New", Courier, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--room); }
+
+  /* ---------- the sheet of paper ---------- */
+  #page {
+    position: fixed; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: min(78ch, 94vw); z-index: 1;
+    font-family: var(--font); font-size: var(--fs);
+  }
+  #under { position: absolute; inset: 0; pointer-events: none; }
+  #sheetLayer, #memory, #content { position: absolute; left: 0; top: 0; width: 100%; will-change: transform; }
+  #sheet {
+    position: absolute; left: 0; right: 0; top: 0; height: 200vh;
+    background-color: var(--paper);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42  0 0 0 0 .37  0 0 0 0 .3  0 0 0 .10 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 -2px 3px rgba(0,0,0,.10), 0 14px 50px rgba(0,0,0,.45);
+    border-radius: 1px;
+  }
+  /* Lamp light is composited above the paper and below the text. */
+  #lightIn { position: absolute; top: 0; height: 100vh; left: calc(50% - 50vw); width: 100vw; overflow: hidden; }
+  #cone-wrap, #hot {
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+    mix-blend-mode: screen; transition: opacity .35s;
+  }
+  #cone-wrap { width: calc(var(--spread) * 1vw); height: 110vh; filter: blur(30px); opacity: var(--cone); }
+  #cone {
+    position: absolute; inset: 0;
+    clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+    background: radial-gradient(ellipse 72% 105% at 50% 0%,
+      rgba(255,232,186,1) 0%, rgba(255,214,150,.85) 30%, rgba(255,192,118,.4) 60%, rgba(255,180,100,0) 88%);
+  }
+  #hot {
+    width: calc(var(--spread) * .55vw); height: 75vh; filter: blur(40px); opacity: var(--hot);
+    background: radial-gradient(ellipse 50% 100% at 50% 0%, rgba(255,244,220,1) 0%, rgba(255,226,170,.6) 45%, rgba(255,210,150,0) 100%);
+  }
+
+  #ta {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    margin: 0; border: 0; outline: 0; resize: none; background: transparent;
+    padding: 70vh 6ch 100vh 6ch;   /* top/bottom set from JS */
+    font-family: var(--font); font-size: var(--fs); color: var(--ink);
+    text-shadow: 0 0 .5px rgba(38,34,29,.65);
+    white-space: pre-wrap; overflow-wrap: break-word; overflow-y: hidden;   /* only the roller moves the paper */
+    caret-color: transparent; scrollbar-width: none;
+  }
+  #ta::-webkit-scrollbar { display: none; }
+  #ta::selection { background: rgba(176,138,62,.28); }
+  body.show-caret #ta { caret-color: rgba(38,34,29,.55); }
+  #fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+
+  .ghost {
+    position: absolute; white-space: pre; font-family: var(--font); color: var(--ink);
+    text-shadow: 0 0 .5px rgba(38,34,29,.65);
+  }
+  .ghost.stamp { color: var(--ink-strong); transform-origin: 50% 70%; }
+  .ghost.fluid {   /* correction fluid in the shape of the letters */
+    color: var(--fluid); -webkit-text-stroke: 2.6px var(--fluid); paint-order: stroke fill;
+    text-shadow: 0 0 1px rgba(60,50,40,.18), 0 .5px .5px rgba(60,50,40,.10);
+  }
+  .spark {
+    position: absolute; width: 3px; height: 3px; border-radius: 50%;
+    background: var(--magic); box-shadow: 0 0 6px 1px rgba(201,162,74,.7);
+  }
+
+  /* ---------- typebar: short, flicks up from inside the machine ---------- */
+  #armLayer { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+  /* Typebar: steel bar with a bevelled slug, lit from above. */
+  #typebar {
+    position: absolute; width: 2px; transform-origin: 50% 100%; opacity: 0;
+    background: linear-gradient(90deg, #5d5852 0%, #d8d3ca 42%, #f3f0ea 50%, #9a948a 68%, #4e4a45 100%);
+    border-radius: 1px;
+    box-shadow: 1.5px 1px 2px rgba(0,0,0,.22);
+  }
+  #typebar::before {      /* the type slug */
+    content: ""; position: absolute; left: -4px; top: -1px; width: 10px; height: 11px;
+    border-radius: 1.5px 1.5px 2.5px 2.5px;
+    background: linear-gradient(180deg, #f2efe8 0%, #c9c3b8 30%, #8f897f 72%, #6a655e 100%);
+    box-shadow:
+      inset 0 .5px 0 rgba(255,255,255,.85),
+      inset 0 -.5px 0 rgba(0,0,0,.35),
+      0 1px 1.5px rgba(0,0,0,.28),
+      0 2px 5px rgba(0,0,0,.12);
+  }
+  #typebar.white::before {  /* correction-fluid applicator */
+    background: var(--fluid); border: 1px solid rgba(0,0,0,.18);
+    border-radius: 50% 50% 45% 45% / 55% 55% 45% 45%;
+  }
+
+  /* ---------- the machine: roller, bail, type guide, body ---------- */
+  #machine {
+    position: fixed; left: 50%; transform: translateX(-50%); z-index: 3;
+    top: var(--roller-top); bottom: 0; width: min(calc(78ch + 190px), 100vw);
+    font-size: var(--fs);
+  }
+  /* Machine body: noise texture over a vertical gradient, 1px top highlight. */
+  #machine .body {
+    position: absolute; left: 0; right: 0; top: 30px; bottom: -20px;
+    border-radius: 22px 22px 0 0;
+    background:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .95  0 0 0 0 .9  0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>"),
+      linear-gradient(to bottom, #2c2926 0%, #211f1c 28%, #181715 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 -6px 24px rgba(0,0,0,.35);
+  }
+  #machine .body::after {   /* ambient occlusion: where the roller meets the body */
+    content: ""; position: absolute; left: 4%; right: 4%; top: 0; height: 34px;
+    background: radial-gradient(ellipse 50% 100% at 50% 0%, rgba(0,0,0,.45), transparent 70%);
+  }
+  #machine .roller {
+    position: absolute; left: 44px; right: 44px; top: 0; height: 46px; border-radius: 23px / 23px;
+    background: linear-gradient(to bottom, #4d4843 0%, #2a2724 16%, #141312 52%, #070707 100%);
+    box-shadow: 0 -4px 8px rgba(0,0,0,.22), 0 8px 12px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14);
+  }
+  #machine .roller::after {   /* specular streak on the rubber */
+    content: ""; position: absolute; left: 14px; right: 14px; top: 8px; height: 2px; border-radius: 2px;
+    background: rgba(255,255,255,.10);
+  }
+  #machine .knob {
+    position: absolute; top: -5px; width: 38px; height: 56px; border-radius: 11px;
+    background: repeating-linear-gradient(to bottom, #2f2b27 0 3px, #191715 3px 6px);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.05), 0 6px 10px rgba(0,0,0,.45);
+  }
+  #machine .knob.l { left: 4px; } #machine .knob.r { right: 4px; }
+  #machine .knob { cursor: pointer; transition: filter .2s; }
+  #machine .knob:hover { filter: brightness(1.35); }
+  #machine .bail {
+    position: absolute; left: 10%; right: 10%; top: 19px; height: 4px; border-radius: 2px;
+    background: linear-gradient(#f6f3ec, #a29b90 55%, #6c665e);
+    box-shadow: 0 1px 2px rgba(0,0,0,.5);
+  }
+  #machine .bail i {
+    position: absolute; top: -3px; width: 26px; height: 10px; border-radius: 5px;
+    background: linear-gradient(#3b3733, #141312); box-shadow: 0 1px 2px rgba(0,0,0,.5);
+  }
+  #machine .bail i:first-child { left: 22%; } #machine .bail i:last-child { right: 22%; }
+
+  /* Keyboard: flat round keys, one hairline rim, small labels.
+     A pressed key moves down 1.5px and its shadow shrinks. */
+  #machine .kb {
+    --k: clamp(20px, 3.2vh, 32px);
+    position: absolute; left: 50%; top: 78px; translate: -50% 0;
+    display: flex; flex-direction: column; align-items: center; gap: calc(var(--k) * .36);
+  }
+  #machine .kb .row { display: flex; gap: calc(var(--k) * .44); }
+  #machine .key {
+    position: relative; width: var(--k); height: var(--k); border-radius: 50%;
+    display: grid; place-items: center;
+    font: 500 calc(var(--k) * .34)/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
+    letter-spacing: .02em; color: #736a5f;
+    background: radial-gradient(circle at 50% 28%, #f3eee5 0%, #e6dfd2 62%, #d9d1c3 100%);
+    box-shadow:
+      0 0 0 1.5px #0d0c0b,                 /* hairline rim */
+      0 1.5px 0 1.5px #090807,             /* the edge you see because the key stands up */
+      0 4px 7px rgba(0,0,0,.42);           /* soft cast shadow, lamp above */
+    transition: transform 45ms ease-out, box-shadow 45ms ease-out, background 45ms;
+  }
+  #machine .key.wide { width: calc(var(--k) * 1.6); border-radius: calc(var(--k) / 2); font-size: calc(var(--k) * .3); }
+  #machine .key.space { width: calc(var(--k) * 7); height: calc(var(--k) * .4); border-radius: calc(var(--k) / 4); }
+  #machine .key.down {
+    transform: translateY(1.5px);
+    background: radial-gradient(circle at 50% 28%, #e8e2d6 0%, #dad2c4 62%, #cec5b5 100%);
+    box-shadow: 0 0 0 1.5px #0d0c0b, 0 0 0 1.5px #090807, 0 1px 2px rgba(0,0,0,.45);
+  }
+
+  /* the type guide: always visible, marks where the next letter lands */
+  #tguide {   /* same satin steel as the typebar; a fine centre line marks the strike point */
+    position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none;
+    width: 34px; height: 11px;
+    background:
+      linear-gradient(90deg, transparent calc(50% - .5px), rgba(40,36,32,.55) calc(50% - .5px), rgba(40,36,32,.55) calc(50% + .5px), transparent calc(50% + .5px)) 0 6px / 100% 5px no-repeat,
+      linear-gradient(180deg, #f2efe8 0%, #c9c3b8 35%, #8f897f 75%, #6a655e 100%);
+    clip-path: polygon(0 0, 38% 0, 50% 50%, 62% 0, 100% 0, 93% 100%, 7% 100%);
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,.35));
+    transition-property: transform; transition-timing-function: cubic-bezier(.25,.8,.3,1);
+  }
+
+  /* ---------- lamp ---------- */
+  #shade {
+    position: fixed; inset: 0; pointer-events: none; z-index: 4;
+    background: rgba(14,9,4,var(--shade));
+    -webkit-mask-image: radial-gradient(calc(var(--spread) * .45vw) 110vh at 50% -4vh, transparent 25%, #000 100%);
+            mask-image: radial-gradient(calc(var(--spread) * .45vw) 110vh at 50% -4vh, transparent 25%, #000 100%);
+    transition: background .4s;
+  }
+  #lamp {
+    position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 5;
+    width: 86px; height: 17px; cursor: pointer;
+    background: linear-gradient(#2c2824, #131110);
+    border-radius: 0 0 44px 44px / 0 0 15px 15px;
+    box-shadow: 0 2px 7px rgba(0,0,0,.4);
+  }
+  #lamp::after {
+    content: ""; position: absolute; left: 13px; right: 13px; bottom: -1px; height: 3px; border-radius: 3px;
+    background: #fff1d0; box-shadow: 0 0 16px 6px rgba(255,220,155,.95), 0 4px 34px 10px rgba(255,210,140,.5);
+    transition: opacity .25s;
+  }
+  body.lamp-unlit #cone-wrap, body.lamp-unlit #hot { opacity: 0; }
+  body.lamp-unlit #lamp::after { opacity: .08; }
+  body.no-lamp #lightIn, body.no-lamp #shade, body.no-lamp #lamp { display: none; }
+  body.no-lamp-head #lamp { opacity: 0; }
+
+  /* ---------- hint, toast + tuning panel (prototype only) ---------- */
+  /* Hints and notices: plain letterspaced text over the machine body. */
+  #hint, #toast {
+    position: fixed; z-index: 6; pointer-events: none; left: 50%; translate: -50% 0;
+    font: 500 10.5px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
+    letter-spacing: .2em; text-transform: uppercase; white-space: nowrap;
+    color: rgba(236,226,210,.55);
+  }
+  #hint { bottom: 16px; transition: opacity 1.4s; }
+  #toast { bottom: 36px; opacity: 0; transition: opacity .3s; color: rgba(236,226,210,.8); }
+  #toast.on { opacity: 1; }
+  #panel kbd { font: 11px ui-monospace, monospace; background: #3a332c; border-radius: 4px; padding: 1px 5px; }
+
+  /* ---------- overlays: settings card + sheet stack ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 8; display: grid; place-items: center;
+    background: rgba(10,8,6,.5); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    opacity: 0; pointer-events: none; transition: opacity .22s ease; outline: none;
+  }
+  .overlay.open { opacity: 1; pointer-events: auto; }
+  .paperish {
+    background-color: var(--paper);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42  0 0 0 0 .37  0 0 0 0 .3  0 0 0 .10 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+  .foot {
+    font: 500 10px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
+    letter-spacing: .18em; text-transform: uppercase;
+  }
+
+  /* Settings card */
+  #card {
+    width: min(480px, 92vw); padding: 34px 40px 28px; border-radius: 2px;
+    font-family: var(--font); color: var(--ink);
+    box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 24px 60px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.3);
+    transform: translateY(16px) rotate(-.5deg); transition: transform .3s cubic-bezier(.2,.8,.3,1);
+  }
+  .overlay.open #card { transform: translateY(0) rotate(-.5deg); }
+  #card h3 {
+    margin: 0 0 22px; padding-bottom: 12px; border-bottom: 1px solid rgba(38,34,29,.14);
+    font: 400 12px/1 var(--font); letter-spacing: .34em; text-transform: uppercase; color: rgba(38,34,29,.5);
+  }
+  #card .opt { display: grid; grid-template-columns: 7.5em 1fr; align-items: baseline; padding: 8px 0; font-size: 15px; position: relative; }
+  #card .opt .lbl { color: rgba(38,34,29,.45); }
+  #card .opt.sel::before { content: "›"; position: absolute; left: -18px; color: var(--ink); }
+  #card .choice { cursor: pointer; color: rgba(38,34,29,.3); margin-right: 1.15em; transition: color .15s; white-space: nowrap; }
+  #card .choice:hover { color: rgba(38,34,29,.7); }
+  #card .choice.on { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+  #card .foot { margin-top: 22px; color: rgba(38,34,29,.38); }
+
+  /* Sheet picker */
+  #sheets { grid-template-rows: 1fr auto; }
+  #sheetRow {
+    display: flex; gap: 30px; align-items: center; align-self: center;
+    max-width: 100vw; overflow-x: auto; padding: 50px max(40px, calc(50vw - 100px));
+    scrollbar-width: none;
+  }
+  #sheetRow::-webkit-scrollbar { display: none; }
+  .sheet-card {
+    flex: none; position: relative; width: 180px; height: 232px; padding: 20px 18px; border-radius: 1px;
+    box-shadow: 0 12px 32px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.3);
+    cursor: pointer; overflow: hidden; color: var(--ink);
+    transition: transform .22s cubic-bezier(.2,.8,.3,1), box-shadow .22s, filter .22s;
+    filter: brightness(.8);
+  }
+  .sheet-card .pv { font: 7.5px/1.6 var(--font); white-space: pre-wrap; overflow-wrap: break-word; height: 170px; overflow: hidden; }
+  .sheet-card .meta {
+    position: absolute; left: 18px; right: 18px; bottom: 14px;
+    font: 500 8.5px/1.3 ui-sans-serif, -apple-system, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+    color: rgba(38,34,29,.42);
+  }
+  .sheet-card.sel { transform: translateY(-12px); filter: none; box-shadow: 0 22px 44px rgba(0,0,0,.55), 0 2px 4px rgba(0,0,0,.3); }
+  .sheet-card.new {
+    display: grid; place-items: center; background: transparent;
+    box-shadow: inset 0 0 0 1px rgba(241,236,226,.35); color: rgba(241,236,226,.75);
+    font: 400 12px/1 var(--font); letter-spacing: .3em; text-transform: uppercase;
+  }
+  .sheet-card.new.sel { box-shadow: inset 0 0 0 1px rgba(241,236,226,.8); }
+  .sheet-card .arm {
+    position: absolute; inset: 0; display: none; place-items: center; text-align: center; padding: 20px;
+    background: rgba(241,236,226,.92); font: 500 9px/1.6 ui-sans-serif, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #8a3b2e;
+  }
+  .sheet-card.arming .arm { display: grid; }
+  #sheets > .foot { padding-bottom: 26px; color: rgba(236,226,210,.55); }
+  #panel {
+    position: fixed; top: 16px; right: 16px; z-index: 7; width: 300px; max-height: calc(100vh - 32px);
+    overflow-y: auto; padding: 14px 16px 16px; border-radius: 12px;
+    background: rgba(24,21,18,.94); color: #eee6d8; backdrop-filter: blur(8px);
+    font: 12.5px/1.35 ui-sans-serif, system-ui, -apple-system, sans-serif;
+    box-shadow: 0 10px 40px rgba(0,0,0,.45); display: none;
+  }
+  #panel.open { display: block; }
+  #panel h2 { margin: 0 0 2px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: #d9b878; }
+  #panel .sub { margin: 0 0 12px; color: #a69a88; font-size: 11.5px; line-height: 1.7; }
+  #panel .sec { margin: 14px 0 6px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #8d8270; }
+  #panel label.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin: 7px 0; }
+  #panel input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #d9b878; }
+  #panel .val { color: #a69a88; font-variant-numeric: tabular-nums; }
+  #panel select { background: #332d27; color: #eee6d8; border: 1px solid #4a423a; border-radius: 6px; padding: 3px 6px; }
+  #panel input[type=checkbox] { accent-color: #d9b878; }
+  #panel .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  #panel button {
+    background: #332d27; color: #eee6d8; border: 1px solid #4a423a; border-radius: 6px;
+    padding: 5px 9px; font: inherit; cursor: pointer;
+  }
+  #panel button:hover { background: #40382f; }
+</style>
+</head>
+<body>
+  <div id="page">
+    <div id="under">
+      <div id="sheetLayer"><div id="sheet"></div></div>
+      <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div></div>
+      <div id="memory"></div>
+    </div>
+    <textarea id="ta" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Page"></textarea>
+    <div id="fx"><div id="content"></div></div>
+  </div>
+
+  <div id="armLayer"><div id="typebar"></div></div>
+
+  <div id="machine" aria-hidden="true">
+    <div class="body"></div>
+    <div class="roller"></div>
+    <div class="knob l"></div><div class="knob r"></div>
+    <div class="bail"><i></i><i></i></div>
+    <div class="kb" id="kb"></div>
+  </div>
+  <div id="tguide"></div>
+
+  <div id="shade"></div>
+  <div id="lamp" title="Lamp"></div>
+
+  <div id="hint">⌘O sheets &nbsp;·&nbsp; ⌘. settings</div>
+  <div class="overlay" id="cardOv" tabindex="-1"><div id="card" class="paperish"></div></div>
+  <div class="overlay" id="sheets" tabindex="-1">
+    <div id="sheetRow"></div>
+    <div class="foot">← → choose &nbsp;·&nbsp; return open &nbsp;·&nbsp; ⌫ discard &nbsp;·&nbsp; esc back</div>
+  </div>
+  <div id="toast"></div>
+  <div id="panel" role="dialog" aria-label="Tuning"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const ta = $('#ta'), page = $('#page'), content = $('#content'), memory = $('#memory');
+  const sheetLayer = $('#sheetLayer'), sheet = $('#sheet');
+  const panel = $('#panel'), lamp = $('#lamp'), bar = $('#typebar'), tguide = $('#tguide'), machine = $('#machine');
+  const toastEl = $('#toast');
+
+  /* ---------------- settings ---------------- */
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DEFAULTS = {
+    strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
+    backspace: 'fluid', fixMs: 300, inkMemory: false,
+    lamp: true, lampHead: true, warmth: 1.1, shade: .5, spread: 140,
+    sound: true, volume: .45,
+    fontSize: 20, showCaret: false, motion: !reduceMotion, pasteMs: 1000,
+  };
+  const PRESETS = {
+    day:   { warmth: .8,  shade: .12, spread: 170 },
+    dusk:  { warmth: 1.1, shade: .5,  spread: 140 },
+    night: { warmth: 1.4, shade: .82, spread: 110 },
+  };
+  let S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('typist.settings.v4') || '{}') };
+  const saveSettings = () => localStorage.setItem('typist.settings.v4', JSON.stringify(S));
+
+  const SCHEMA = [
+    ['sec', 'Typebar & carriage'],
+    ['strikeMs', 'Tap duration', 40, 220, 5, 'ms'],
+    ['tapDepth', 'Tap travel', .3, 1.6, .05, '× line'],
+    ['glideMs', 'Type guide glide', 0, 400, 10, 'ms'],
+    ['rollMs', 'Paper advance (line feed)', 0, 400, 10, 'ms'],
+    ['typeLine', 'Typing line height', .45, .8, .01, '× screen'],
+    ['sec', 'Corrections'],
+    ['backspace', 'Backspace', [['fluid', 'Correction fluid'], ['vanish', 'Vanishing ink']]],
+    ['fixMs', 'Correction duration', 120, 800, 10, 'ms'],
+    ['inkMemory', 'Ink memory (white-out stays faintly)'],
+    ['sec', 'Lamp'],
+    ['lamp', 'Lighting'],
+    ['lampHead', 'Show lamp fixture'],
+    ['warmth', 'Light intensity', 0, 1.6, .01, ''],
+    ['shade', 'Room darkness', 0, .92, .01, ''],
+    ['spread', 'Cone width', 60, 240, 1, 'vw'],
+    ['sec', 'Sound'],
+    ['sound', 'Key sounds'],
+    ['volume', 'Volume', 0, 1, .01, ''],
+    ['sec', 'Page'],
+    ['fontSize', 'Type size', 14, 30, 1, 'px'],
+    ['showCaret', 'Show text caret'],
+    ['motion', 'Animations'],
+    ['pasteMs', 'Paste types out over', 0, 3000, 50, 'ms'],
+  ];
+
+  function buildPanel() {
+    panel.innerHTML = `<h2>Typist · feel prototype</h2>
+      <p class="sub"><kbd>⌥ ⌘ .</kbd> this panel · <kbd>⌘ .</kbd> settings · <kbd>⌘ O</kbd> sheets<br>
+      <kbd>⌥ ⌘ N</kbd> new sheet · <kbd>⌘ ⇧ E</kbd> eraser · <kbd>⌘ ⇧ F</kbd> fullscreen</p>`;
+    for (const item of SCHEMA) {
+      if (item[0] === 'sec') { panel.insertAdjacentHTML('beforeend', `<div class="sec">${item[1]}</div>`); continue; }
+      const [k, label, a, b, step, unit] = item;
+      const row = document.createElement('label'); row.className = 'row';
+      if (Array.isArray(a)) {
+        row.innerHTML = `<span>${label}</span><select>${a.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
+        const sel = row.querySelector('select'); sel.value = S[k];
+        sel.onchange = () => { S[k] = sel.value; commit(); };
+      } else if (typeof DEFAULTS[k] === 'boolean') {
+        row.innerHTML = `<span>${label}</span><input type="checkbox">`;
+        const cb = row.querySelector('input'); cb.checked = S[k];
+        cb.onchange = () => { S[k] = cb.checked; commit(); };
+      } else {
+        row.innerHTML = `<span>${label}</span><span class="val"></span><input type="range" min="${a}" max="${b}" step="${step}">`;
+        const r = row.querySelector('input'), v = row.querySelector('.val');
+        const show = () => v.textContent = (step < 1 ? (+S[k]).toFixed(2) : S[k]) + (unit ? ' ' + unit : '');
+        r.value = S[k]; show();
+        r.oninput = () => { S[k] = +r.value; show(); commit(); };
+      }
+      panel.appendChild(row);
+    }
+    const btns = document.createElement('div'); btns.className = 'btns';
+    const btn = (t, fn) => { const x = document.createElement('button'); x.textContent = t; x.onclick = fn; btns.appendChild(x); };
+    btn('Day', () => preset('day')); btn('Dusk', () => preset('dusk')); btn('Night', () => preset('night'));
+    btn('Clear ink memory', () => { memory.innerHTML = ''; ta.focus(); });
+    btn('Reset settings', () => { S = { ...DEFAULTS }; commit(); buildPanel(); });
+    btn('New sheet', () => { panel.classList.remove('open'); openSheet(null); });
+    panel.appendChild(btns);
+  }
+  function preset(name) { Object.assign(S, PRESETS[name]); commit(); buildPanel(); }
+  function commit() { saveSettings(); apply(); }
+
+  let toastTimer = 0;
+  function toast(msg) {
+    toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 1400);
+  }
+
+  /* ---------------- geometry ---------------- */
+  let LH = 32, CW = 12, PAD = 0, TYPE_Y = 0, ROLLER_Y = 0;
+  function apply() {
+    const root = document.documentElement.style;
+    root.setProperty('--cone', Math.min(1, S.warmth));
+    root.setProperty('--hot', Math.max(0, Math.min(1, (S.warmth - .4) / 1.2)));
+    root.setProperty('--shade', S.shade);
+    root.setProperty('--spread', S.spread);
+    root.setProperty('--fs', S.fontSize + 'px');
+    LH = Math.round(S.fontSize * 1.6);
+    ta.style.lineHeight = LH + 'px';
+    // the typing line is fixed on screen; the roller sits right under it
+    TYPE_Y = Math.round(innerHeight * S.typeLine);
+    ROLLER_Y = TYPE_Y + LH + 3;
+    root.setProperty('--roller-top', ROLLER_Y + 'px');
+    ta.style.paddingTop = TYPE_Y + 'px';
+    ta.style.paddingBottom = innerHeight + 'px';
+    const cl = document.body.classList;
+    cl.toggle('show-caret', S.showCaret);
+    cl.toggle('no-lamp', !S.lamp);
+    cl.toggle('no-lamp-head', !S.lampHead);
+    if (master) master.gain.value = S.volume;
+    syncMirror();
+    layoutSheet();
+    updateCaret({ instant: true });
+  }
+  function layoutSheet() {
+    sheet.style.top = (PAD - 2.2 * LH) + 'px';               // a top margin above the first line
+    sheet.style.height = (ta.scrollHeight + innerHeight) + 'px';
+  }
+
+  /* ---------------- text measurement (mirror div) ---------------- */
+  const mirror = document.createElement('div');
+  document.body.appendChild(mirror);
+  const COPY = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize',
+    'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'textTransform'];
+  let PADX = 0;
+  function syncMirror() {
+    const cs = getComputedStyle(ta);
+    for (const p of COPY) mirror.style[p] = cs[p];
+    Object.assign(mirror.style, {
+      position: 'absolute', visibility: 'hidden', top: '0', left: '-99999px', height: 'auto',
+      whiteSpace: 'pre-wrap', overflowWrap: 'break-word', overflow: 'hidden', borderStyle: 'solid',
+      boxSizing: 'border-box', width: ta.clientWidth + 'px',
+    });
+    mirror.textContent = '';
+    const s = document.createElement('span'); s.textContent = 'MMMMMMMMMM'; mirror.appendChild(s);
+    CW = s.offsetWidth / 10;
+    PAD = parseFloat(cs.paddingTop) || 0;
+    PADX = parseFloat(cs.paddingRight) || 0;
+  }
+  // inline spans report the top of the glyph box, not the line; snap to the line grid
+  const lineTop = (y) => PAD + Math.floor((y - PAD + 2) / LH) * LH;
+  /** Lay out `text` exactly like the textarea and return boxes for chars [a, b) plus the caret at b. */
+  function measure(text, a, b) {
+    mirror.textContent = '';
+    mirror.appendChild(document.createTextNode(text.slice(0, a)));
+    const spans = [];
+    for (let i = a; i < b; i++) {
+      const s = document.createElement('span'); s.textContent = text[i]; mirror.appendChild(s); spans.push(s);
+    }
+    const mk = document.createElement('span'); mk.textContent = '​'; mirror.appendChild(mk);
+    mirror.appendChild(document.createTextNode(text.slice(b)));
+    return {
+      chars: spans.map((s, k) => ({ ch: text[a + k], left: s.offsetLeft, top: lineTop(s.offsetTop), width: s.offsetWidth || CW })),
+      caret: { left: mk.offsetLeft, top: lineTop(mk.offsetTop) },
+    };
+  }
+
+  /* ---------------- sound (synthesised, no assets) ---------------- */
+  // Each sound is built from short filtered noise bursts and sine partials,
+  // sent through a small synthetic reverb. No low-frequency components.
+  let ac = null, master = null, dry = null, noiseBuf = null;
+  function audio() {
+    if (!S.sound) return null;
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      master = ac.createGain(); master.gain.value = S.volume; master.connect(ac.destination);
+      const n = ac.sampleRate; noiseBuf = ac.createBuffer(1, n, ac.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      // Synthetic impulse response: exponentially decaying noise, 220 ms.
+      const len = Math.floor(ac.sampleRate * .22), ir = ac.createBuffer(2, len, ac.sampleRate);
+      for (let c = 0; c < 2; c++) { const x = ir.getChannelData(c); for (let i = 0; i < len; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+      const verb = ac.createConvolver(); verb.buffer = ir;
+      const wet = ac.createGain(); wet.gain.value = .22;
+      dry = ac.createGain(); dry.gain.value = 1;
+      dry.connect(master); dry.connect(verb).connect(wet).connect(master);
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  /** One filtered noise transient. type: 'bandpass' | 'highpass' */
+  function hit(t, dur, freq, q, gain, type = 'bandpass') {
+    const s = ac.createBufferSource(); s.buffer = noiseBuf;
+    const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .0015);
+    g.gain.exponentialRampToValueAtTime(.0005, t + dur);
+    s.connect(f).connect(g).connect(dry); s.start(t, Math.random() * .8); s.stop(t + dur + .02);
+  }
+  /** A short ringing metal partial (type slug / bell). */
+  function ring(t, freq, dur, gain) {
+    const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
+    const g = ac.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0005, t + dur);
+    o.connect(g).connect(dry); o.start(t); o.stop(t + dur + .02);
+  }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const sfx = {
+    key() { if (!audio()) return; const t = ac.currentTime;
+      hit(t, .006, 6500, .7, .55, 'highpass');                 // the slug's sharp crack on the platen
+      hit(t, .03, rnd(2100, 2800), 4, 1.0);                     // metallic clack
+      hit(t + .002, .045, rnd(950, 1250), 2.5, .35);            // body of the typebar
+      ring(t, rnd(3300, 3900), .03, .025);
+      hit(t + rnd(.032, .042), .008, 4300, 6, .28); },          // escapement tick (carriage steps)
+    space() { if (!audio()) return; const t = ac.currentTime;
+      hit(t, .025, 1500, 1.8, .45);                             // spacebar: no strike, just the mechanism
+      hit(t + .02, .008, 4300, 6, .3); },
+    soft() { if (!audio()) return; const t = ac.currentTime;   // backspace: the carriage steps back
+      hit(t, .012, 3600, 5, .35); hit(t + .018, .02, 1800, 3, .2); },
+    ret() { if (!audio()) return; const t = ac.currentTime;     // carriage return: ratchet zip, then the stop
+      for (let i = 0; i < 10; i++) hit(t + i * .016, .007, rnd(3800, 4600), 6, .22);
+      hit(t + .18, .05, 1700, 3, .8); hit(t + .18, .008, 6000, .7, .4, 'highpass'); },
+    ratchet() { if (!audio()) return; const t = ac.currentTime;
+      hit(t, .007, 4200, 6, .25); hit(t + .028, .007, 3900, 6, .18); },
+    bell() { if (!audio()) return; const t = ac.currentTime;
+      ring(t, 2093, 1.3, .14); ring(t, 5240, .5, .03); ring(t, 3140, .7, .05); },
+    lamp() { if (!audio()) return; const t = ac.currentTime;
+      hit(t, .006, 6000, .7, .4, 'highpass'); hit(t, .02, 2400, 3, .5); },
+    shimmer() { if (!audio()) return; const t = ac.currentTime;
+      ring(t, rnd(1700, 2000), .28, .03); ring(t + .05, rnd(2500, 2800), .25, .02); },
+    feed() { if (!audio()) return; const t = ac.currentTime;
+      for (let i = 0; i < 26; i++) hit(t + i * .022, .007, rnd(3600, 4400), 6, .2); },
+  };
+
+  /* ---------------- paper roll: the caret line always sits on the roller ---------------- */
+  let roll = null, userScrolled = false, mouseDown = false;
+  function rollTo(lineTopPx, ms) {
+    const target = Math.max(0, lineTopPx - TYPE_Y);
+    if (roll) cancelAnimationFrame(roll.raf);
+    if (!S.motion || ms <= 0 || Math.abs(target - ta.scrollTop) < 1) { roll = null; setScroll(target); return; }
+    const from = ta.scrollTop, t0 = performance.now();
+    roll = { raf: 0 };
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms), e = 1 - (1 - t) ** 3;
+      setScroll(from + (target - from) * e);
+      if (t < 1) roll.raf = requestAnimationFrame(step); else roll = null;
+    };
+    roll.raf = requestAnimationFrame(step);
+  }
+  let settingScroll = false;
+  function setScroll(y) { settingScroll = true; ta.scrollTop = y; settingScroll = false; syncLayers(); }
+  function syncLayers() {
+    const t = `translateY(${-ta.scrollTop}px)`;
+    content.style.transform = t; memory.style.transform = t; sheetLayer.style.transform = t;
+  }
+  ta.addEventListener('scroll', () => syncLayers());
+
+  /* ---------------- type guide + caret ---------------- */
+  let caretIdx = -1, caretPos = { left: 0, top: 0 };
+  const caretIndex = () => (ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd);
+  const pageLeft = () => page.getBoundingClientRect().left;
+  function moveGuide(left, ms) {
+    tguide.style.transitionDuration = ms + 'ms';
+    tguide.style.transform = `translate(${pageLeft() + left + CW / 2 - 17}px, ${ROLLER_Y - 4}px)`;
+  }
+  /** Measure the caret, slide the guide to it and roll its line onto the roller. */
+  function updateCaret({ fast = false, instant = false, holdGuide = false, noRoll = false } = {}) {
+    const idx = caretIndex();
+    const { caret } = measure(ta.value, idx, idx);
+    const lineChanged = caret.top !== caretPos.top;
+    caretPos = caret; caretIdx = idx;
+    if (!holdGuide) moveGuide(caret.left, instant ? 0 : fast ? Math.min(55, S.glideMs) : S.glideMs);
+    if (!noRoll) {
+      // the live line is always the one sitting on the roller
+      if (instant) rollTo(caret.top, 0);
+      else if (lineChanged || Math.abs(ta.scrollTop - (caret.top - TYPE_Y)) > 1) rollTo(caret.top, S.rollMs);
+    }
+    return caret;
+  }
+
+  /* ---------------- turning the roller (trackpad / wheel) ----------------
+     The page never scrolls on its own: scrolling moves the cursor line by line,
+     and the paper rolls so the live line stays on the roller. */
+  let wheelAcc = 0, goalLeft = null;
+  function lineAt(text, idx, wantTop, goal) {
+    const a = Math.max(0, idx - 400), b = Math.min(text.length, idx + 400);
+    const m = measure(text, a, b);
+    const cands = m.chars.map((c, i) => ({ idx: a + i, left: c.left, top: c.top })).filter((c) => c.top === wantTop);
+    if (b === text.length && m.caret.top === wantTop) cands.push({ idx: b, left: m.caret.left, top: wantTop });
+    if (!cands.length) return null;
+    return cands.reduce((best, c) => (Math.abs(c.left - goal) < Math.abs(best.left - goal) ? c : best));
+  }
+  function moveLines(n) {
+    const text = ta.value, idx = caretIndex();
+    const here = measure(text, idx, idx).caret;
+    if (goalLeft == null) goalLeft = here.left;          // keep the column across several lines
+    let target = idx, top = here.top;
+    for (let k = 0; k < Math.abs(n); k++) {
+      const next = lineAt(text, target, top + Math.sign(n) * LH, goalLeft);
+      if (!next) break;
+      target = next.idx; top = next.top;
+    }
+    if (target === idx) return;
+    ta.setSelectionRange(target, target);
+    sfx.ratchet();
+    updateCaret({});
+  }
+  window.addEventListener('wheel', (e) => {
+    if (panel.contains(e.target) || document.querySelector('.overlay.open')) return;
+    e.preventDefault();
+    wheelAcc += e.deltaMode === 1 ? e.deltaY * LH : e.deltaY;
+    const step = LH * 1.25;
+    let n = 0;
+    while (wheelAcc >= step) { wheelAcc -= step; n++; }
+    while (wheelAcc <= -step) { wheelAcc += step; n--; }
+    if (n) moveLines(n);
+  }, { passive: false });
+  let guideTimer = 0;
+  function guideAfter(ms) {
+    clearTimeout(guideTimer);
+    guideTimer = setTimeout(() => moveGuide(caretPos.left, Math.min(70, S.glideMs)), ms);
+  }
+
+  /* ---------------- effects ---------------- */
+  let lastKey = '';
+
+  /* ---------------- the keyboard ---------------- */
+  const KB_ROWS = [
+    [['Digit1', '1'], ['Digit2', '2'], ['Digit3', '3'], ['Digit4', '4'], ['Digit5', '5'], ['Digit6', '6'],
+     ['Digit7', '7'], ['Digit8', '8'], ['Digit9', '9'], ['Digit0', '0'], ['Minus', '-'], ['Backspace', '⌫', 'wide']],
+    [['KeyQ', 'Q'], ['KeyW', 'W'], ['KeyE', 'E'], ['KeyR', 'R'], ['KeyT', 'T'], ['KeyY', 'Y'],
+     ['KeyU', 'U'], ['KeyI', 'I'], ['KeyO', 'O'], ['KeyP', 'P'], ['Equal', '=']],
+    [['KeyA', 'A'], ['KeyS', 'S'], ['KeyD', 'D'], ['KeyF', 'F'], ['KeyG', 'G'], ['KeyH', 'H'],
+     ['KeyJ', 'J'], ['KeyK', 'K'], ['KeyL', 'L'], ['Semicolon', ';'], ['Quote', '’'], ['Enter', '↵', 'wide']],
+    [['ShiftLeft', '⇧', 'wide'], ['KeyZ', 'Z'], ['KeyX', 'X'], ['KeyC', 'C'], ['KeyV', 'V'], ['KeyB', 'B'],
+     ['KeyN', 'N'], ['KeyM', 'M'], ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['ShiftRight', '⇧', 'wide']],
+    [['Space', '', 'space']],
+  ];
+  const keyEls = {};
+  (function buildKeyboard() {
+    const kb = $('#kb');
+    for (const row of KB_ROWS) {
+      const r = document.createElement('div'); r.className = 'row';
+      for (const [code, label, cls] of row) {
+        const k = document.createElement('div'); k.className = 'key' + (cls ? ' ' + cls : '');
+        k.textContent = label; keyEls[code] = k; r.appendChild(k);
+      }
+      kb.appendChild(r);
+    }
+  })();
+  // Character to physical key code (and shift state). Used to animate keys during paste.
+  const CHAR_CODE = {};
+  for (const ch of 'abcdefghijklmnopqrstuvwxyz') { CHAR_CODE[ch] = ['Key' + ch.toUpperCase()]; CHAR_CODE[ch.toUpperCase()] = ['Key' + ch.toUpperCase(), 1]; }
+  '1234567890'.split('').forEach((d, i) => { CHAR_CODE[d] = ['Digit' + d]; CHAR_CODE['!@#$%^&*()'[i]] = ['Digit' + d, 1]; });
+  Object.assign(CHAR_CODE, { ' ': ['Space'], '\n': ['Enter'], '-': ['Minus'], '_': ['Minus', 1], '=': ['Equal'], '+': ['Equal', 1],
+    ';': ['Semicolon'], ':': ['Semicolon', 1], "'": ['Quote'], '"': ['Quote', 1], ',': ['Comma'], '<': ['Comma', 1],
+    '.': ['Period'], '>': ['Period', 1], '/': ['Slash'], '?': ['Slash', 1] });
+  const pressedAt = {};
+  function keyDown(code) {
+    const k = keyEls[code]; if (!k) return;
+    k.classList.add('down'); pressedAt[code] = performance.now();
+  }
+  function keyUp(code) {
+    const k = keyEls[code]; if (!k) return;
+    const held = performance.now() - (pressedAt[code] || 0);
+    setTimeout(() => k.classList.remove('down'), Math.max(0, 70 - held));   // a tap is always visible
+  }
+  function tapKey(code) { keyDown(code); keyUp(code); }
+  function tapChar(ch) {
+    const m = CHAR_CODE[ch]; if (!m) return;
+    tapKey(m[0]); if (m[1]) tapKey('ShiftLeft');
+  }
+
+  function ghost(text, left, top, cls = '', parent = content) {
+    const g = document.createElement('span');
+    g.className = 'ghost ' + cls; g.textContent = text;
+    Object.assign(g.style, { left: left + 'px', top: top + 'px', height: LH + 'px', lineHeight: LH + 'px', fontSize: S.fontSize + 'px' });
+    parent.appendChild(g);
+    return g;
+  }
+
+  /** A single straight tap: the type slug pops up from behind the roller onto char box c and drops back. */
+  function flick(c, duration, white = false) {
+    const r = page.getBoundingClientRect();
+    const cx = r.left + c.left + c.width / 2;
+    const hitTop = r.top + c.top - ta.scrollTop + LH * .5 - 7;  // slug centred on the letter at impact
+    const len = ROLLER_Y + 40 - hitTop;                          // bar foot stays hidden in the machine
+    const travel = Math.min(LH * S.tapDepth, ROLLER_Y - hitTop + 8);  // at rest the slug is just behind the roller
+    bar.getAnimations().forEach((a) => a.cancel());   // a new key always wins: no backlog
+    bar.classList.toggle('white', white);
+    Object.assign(bar.style, { left: (cx - 1.5) + 'px', top: hitTop + 'px', height: len + 'px' });
+    bar.animate([
+      { transform: `translateY(${travel}px)`, opacity: 1, easing: 'cubic-bezier(.3,.9,.4,1)' },
+      { transform: 'translateY(0)', opacity: 1, offset: .38 },
+      { transform: 'translateY(0)', opacity: 1, offset: .5, easing: 'cubic-bezier(.5,0,.9,.5)' },
+      { transform: `translateY(${travel}px)`, opacity: 1, offset: .999 },
+      { transform: `translateY(${travel}px)`, opacity: 0 },
+    ], { duration, easing: 'linear' });
+  }
+
+  function strike(c) {
+    if (!S.motion) return;
+    moveGuide(c.left, Math.min(40, S.glideMs));          // guide is already here in normal typing
+    flick(c, S.strikeMs);
+    const g = ghost(c.ch, c.left, c.top, 'stamp');      // darker copy of the glyph, faded out after impact
+    g.animate([
+      { opacity: 0, transform: 'scale(1.12)' },
+      { opacity: 1, transform: 'scale(1.04)', offset: .12 },
+      { opacity: 0, transform: 'scale(1)' },
+    ], { duration: 200, delay: S.strikeMs * .42, fill: 'both' }).onfinish = () => g.remove();
+    guideAfter(S.strikeMs * .75);
+  }
+
+  /** Group removed chars into one segment per visual line. */
+  function segments(chars) {
+    const out = [];
+    for (const c of chars) {
+      if (c.ch === '\n') continue;
+      let seg = out.find((s) => s.top === c.top);
+      if (!seg) { seg = { top: c.top, left: c.left, right: c.left + c.width, chars: [] }; out.push(seg); }
+      seg.left = Math.min(seg.left, c.left); seg.right = Math.max(seg.right, c.left + c.width);
+      seg.chars.push(c);
+    }
+    for (const s of out) { s.chars.sort((x, y) => x.left - y.left); s.text = s.chars.map((c) => c.ch).join(''); }
+    return out.filter((s) => s.text.trim() !== '');
+  }
+
+  function correction(oldText, a, b) {
+    if (!S.motion) return false;
+    const segs = segments(measure(oldText, a, b).chars);
+    if (!segs.length) return false;
+    if (S.backspace === 'vanish') { vanish(segs); return false; }
+    fluid(segs); return true;
+  }
+
+  function fluid(segs) {
+    const T = S.fixMs;
+    // the typebar comes up with a white applicator and dabs the last letter touched
+    const last = segs[segs.length - 1], lc = last.chars[last.chars.length - 1];
+    moveGuide(lc.left, Math.min(60, S.glideMs));
+    flick(lc, T * .7, true);
+    const cover = T * .7 * .38;                         // moment the applicator touches the paper
+
+    for (const s of segs) {
+      const left = s.chars[0].left;
+      const ink = ghost(s.text, left, s.top);
+      ink.animate([{ opacity: 1 }, { opacity: 1, offset: .98 }, { opacity: 0 }], { duration: cover + 90, fill: 'forwards' })
+        .onfinish = () => ink.remove();
+      const wo = ghost(s.text, left, s.top, 'fluid');   // white-out in the shape of the letters
+      const keep = S.inkMemory ? .5 : 0;
+      wo.animate([
+        { clipPath: 'inset(0 100% 0 0)', opacity: 1 },
+        { clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .25 },
+        { clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .55 },
+        { clipPath: 'inset(0 0 0 0)', opacity: keep },
+      ], { duration: T + 260, delay: Math.max(0, cover - 20), easing: 'ease-out', fill: 'both' }).onfinish = () => {
+        if (S.inkMemory) { wo.getAnimations().forEach((x) => x.cancel()); wo.style.opacity = keep; memory.appendChild(wo); }
+        else wo.remove();
+      };
+    }
+    guideAfter(T * .7);
+  }
+
+  function vanish(segs) {
+    const T = S.fixMs + 120;
+    const chars = segs.flatMap((s) => s.chars).filter((c) => c.ch.trim() !== '');
+    const perChar = chars.length <= 120;
+    const items = perChar ? chars.map((c) => ({ text: c.ch, left: c.left, top: c.top, width: c.width }))
+                          : segs.map((s) => ({ text: s.text, left: s.chars[0].left, top: s.top, width: s.right - s.left }));
+    items.reverse();   // dissolve from the end backwards, like the backspace
+    let sparks = 0;
+    items.forEach((it, i) => {
+      const delay = Math.min(i * 14, 260);
+      const g = ghost(it.text, it.left, it.top);
+      g.animate([
+        { opacity: 1, filter: 'blur(0)', transform: 'none', color: 'var(--ink)' },
+        { opacity: .7, filter: 'blur(.6px)', transform: 'translateY(-2px)', color: '#7a6232', offset: .35 },
+        { opacity: 0, filter: 'blur(4px)', transform: 'translateY(-11px) scale(1.18)', color: '#c9a24a' },
+      ], { duration: T, delay, easing: 'ease-out', fill: 'both' }).onfinish = () => g.remove();
+      for (let k = 0; k < 2 && sparks < 40; k++, sparks++) {
+        const d = document.createElement('div'); d.className = 'spark';
+        d.style.left = (it.left + Math.random() * it.width) + 'px';
+        d.style.top = (it.top + LH * (.3 + Math.random() * .4)) + 'px';
+        content.appendChild(d);
+        d.animate([
+          { opacity: 0, transform: 'translate(0,0) scale(.6)' },
+          { opacity: 1, offset: .25 },
+          { opacity: 0, transform: `translate(${(Math.random() - .5) * 22}px, ${-12 - Math.random() * 22}px) scale(1)` },
+        ], { duration: 520 + Math.random() * 300, delay: delay + 40, easing: 'ease-out', fill: 'both' }).onfinish = () => d.remove();
+      }
+    });
+    sfx.shimmer();
+  }
+
+  /* ---------------- sheets ----------------
+     Sheets are stored in localStorage. Switching animates the current sheet out
+     and the target sheet in. In the Obsidian plugin a sheet maps to a note. */
+  let feeding = false;
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  let sheets = JSON.parse(localStorage.getItem('typist.sheets') || 'null');
+  if (!sheets || !sheets.length) sheets = [{ id: uid(), text: localStorage.getItem('typist.text') || '', updated: Date.now() }];
+  let current = sheets.find((s) => s.id === localStorage.getItem('typist.current')) || sheets[0];
+  function persist() {
+    localStorage.setItem('typist.sheets', JSON.stringify(sheets));
+    localStorage.setItem('typist.current', current.id);
+  }
+  function flushSave() {
+    clearTimeout(saveTimer);
+    if (current.text !== ta.value) { current.text = ta.value; current.updated = Date.now(); }
+    persist();
+  }
+  function loadCurrent() {
+    ta.value = current.text; memory.innerHTML = '';
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    layoutSheet(); updateCaret({ instant: true });
+  }
+  /** Roll the current sheet out of the top and feed `target` in (null = a fresh sheet). */
+  async function openSheet(target) {
+    if (feeding) return;
+    flushSave();
+    if (target === current) { ta.focus(); return; }
+    if (!target && !current.text.trim()) { toast('Already a blank sheet'); ta.focus(); return; }
+    feeding = true;
+    sfx.feed();
+    if (S.motion) await page.animate([{ translate: '0 0' }, { translate: '0 -105vh' }], { duration: 520, easing: 'cubic-bezier(.5,0,.75,0)' }).finished;
+    if (!current.text.trim() && sheets.length > 1) sheets = sheets.filter((s) => s !== current);  // blank pages aren't kept
+    if (!target) { target = { id: uid(), text: '', updated: Date.now() }; sheets.unshift(target); }
+    current = target; persist();
+    loadCurrent();
+    if (S.motion) await page.animate([{ translate: '0 45vh' }, { translate: '0 0' }], { duration: 650, easing: 'cubic-bezier(.2,.7,.3,1)' }).finished;
+    feeding = false; ta.focus();
+  }
+
+  /* the sheet stack: ⌘O (or the left knob) */
+  const sheetsOv = $('#sheets'), sheetRow = $('#sheetRow');
+  let pickItems = [], pick = 0, arming = -1;
+  const isOpen = (ov) => ov.classList.contains('open');
+  const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const words = (t) => (t.trim() ? t.trim().split(/\s+/).length : 0);
+  function openPicker() {
+    flushSave(); closeCard();
+    pickItems = [null, ...[...sheets].sort((a, b) => b.updated - a.updated)];
+    pick = Math.max(0, pickItems.indexOf(current));
+    renderPicker();
+    sheetsOv.classList.add('open'); sheetsOv.focus();
+  }
+  function closePicker() { if (!isOpen(sheetsOv)) return; sheetsOv.classList.remove('open'); arming = -1; ta.focus(); }
+  function renderPicker() {
+    sheetRow.innerHTML = '';
+    pickItems.forEach((s, i) => {
+      const c = document.createElement('div');
+      c.className = 'sheet-card' + (s ? ' paperish' : ' new') + (i === pick ? ' sel' : '') + (i === arming ? ' arming' : '');
+      if (!s) c.textContent = 'New sheet';
+      else {
+        const pv = document.createElement('div'); pv.className = 'pv'; pv.textContent = s.text.slice(0, 900);
+        const meta = document.createElement('div'); meta.className = 'meta';
+        meta.textContent = `${fmtDate(s.updated)} · ${words(s.text)} words${s === current ? ' · open' : ''}`;
+        const arm = document.createElement('div'); arm.className = 'arm'; arm.textContent = 'Press ⌫ again to discard this sheet';
+        c.append(pv, meta, arm);
+      }
+      c.addEventListener('click', () => { pick = i; choosePick(); });
+      sheetRow.appendChild(c);
+    });
+    sheetRow.children[pick]?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  }
+  function choosePick() { const s = pickItems[pick]; closePicker(); openSheet(s); }
+  function discardPick() {
+    const s = pickItems[pick]; if (!s) return;
+    if (arming !== pick) { arming = pick; renderPicker(); return; }   // first press arms, second discards
+    sheets = sheets.filter((x) => x !== s);
+    if (!sheets.length) sheets = [{ id: uid(), text: '', updated: Date.now() }];
+    if (s === current) { current = sheets[0]; loadCurrent(); }
+    persist(); arming = -1;
+    pickItems = [null, ...[...sheets].sort((a, b) => b.updated - a.updated)];
+    pick = Math.min(pick, pickItems.length - 1);
+    renderPicker(); sfx.soft();
+  }
+  function pickerKey(e) {
+    e.preventDefault();
+    if (e.key === 'Escape' || (mod(e) && e.code === 'KeyO')) return closePicker();
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { pick = Math.min(pickItems.length - 1, pick + 1); arming = -1; renderPicker(); sfx.ratchet(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { pick = Math.max(0, pick - 1); arming = -1; renderPicker(); sfx.ratchet(); }
+    else if (e.key === 'Enter' || e.key === ' ') choosePick();
+    else if (e.key === 'Backspace' || e.key === 'Delete') discardPick();
+    else if (arming !== -1) { arming = -1; renderPicker(); }
+  }
+  sheetsOv.addEventListener('click', (e) => { if (e.target === sheetsOv || e.target === sheetRow) closePicker(); });
+
+  /* ---------------- settings: one typed index card (⌘. or the right knob) ---------------- */
+  const cardOv = $('#cardOv'), card = $('#card');
+  const nearestPreset = () => Object.entries(PRESETS).reduce((best, [k, p]) => {
+    const d = Math.abs(p.warmth - S.warmth) + Math.abs(p.shade - S.shade);
+    return d < best[1] ? [k, d] : best;
+  }, ['dusk', Infinity])[0];
+  const OPTS = [
+    { label: 'Eraser', get: () => S.backspace, choices: [['fluid', 'Correction fluid'], ['vanish', 'Vanishing ink']],
+      set: (v) => { S.backspace = v; } },
+    { label: 'Light', get: () => (S.lamp ? nearestPreset() : 'off'), choices: [['off', 'Off'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']],
+      set: (v) => { if (v === 'off') S.lamp = false; else { S.lamp = true; Object.assign(S, PRESETS[v]); } } },
+    { label: 'Sound', get: () => (!S.sound ? 'off' : S.volume < .4 ? 'soft' : 'full'), choices: [['off', 'Off'], ['soft', 'Soft'], ['full', 'Full']],
+      set: (v) => { S.sound = v !== 'off'; if (v === 'soft') S.volume = .28; if (v === 'full') S.volume = .6; } },
+    { label: 'Type', get: () => (S.fontSize <= 17 ? 's' : S.fontSize >= 23 ? 'l' : 'm'), choices: [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']],
+      set: (v) => { S.fontSize = { s: 17, m: 20, l: 24 }[v]; } },
+    { label: 'White-out', get: () => (S.inkMemory ? 'keep' : 'fade'), choices: [['fade', 'Fades'], ['keep', 'Stays faintly']],
+      set: (v) => { S.inkMemory = v === 'keep'; } },
+    { label: 'Motion', get: () => (S.motion ? 'on' : 'off'), choices: [['on', 'Full'], ['off', 'Still']],
+      set: (v) => { S.motion = v === 'on'; } },
+  ];
+  let cardRow = 0;
+  function renderCard() {
+    card.innerHTML = '<h3>Settings</h3>';
+    OPTS.forEach((o, r) => {
+      const row = document.createElement('div'); row.className = 'opt' + (r === cardRow ? ' sel' : '');
+      const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
+      const ch = document.createElement('span');
+      for (const [v, t] of o.choices) {
+        const c = document.createElement('span'); c.className = 'choice' + (o.get() === v ? ' on' : ''); c.textContent = t;
+        c.addEventListener('click', () => { cardRow = r; setOpt(o, v); });
+        ch.appendChild(c);
+      }
+      row.append(lbl, ch); card.appendChild(row);
+    });
+    const f = document.createElement('div'); f.className = 'foot'; f.textContent = '↑ ↓ choose  ·  ← → change  ·  esc close';
+    card.appendChild(f);
+  }
+  function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sfx.key(); }
+  function openCard() { closePicker(); cardRow = 0; renderCard(); cardOv.classList.add('open'); cardOv.focus(); }
+  function closeCard() { if (!isOpen(cardOv)) return; cardOv.classList.remove('open'); ta.focus(); }
+  function cardKey(e) {
+    e.preventDefault();
+    if (e.key === 'Escape' || (mod(e) && e.code === 'Period')) return closeCard();
+    if (e.key === 'ArrowDown') { cardRow = (cardRow + 1) % OPTS.length; renderCard(); sfx.ratchet(); }
+    else if (e.key === 'ArrowUp') { cardRow = (cardRow + OPTS.length - 1) % OPTS.length; renderCard(); sfx.ratchet(); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const o = OPTS[cardRow], i = o.choices.findIndex(([v]) => v === o.get());
+      const n = Math.max(0, Math.min(o.choices.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)));
+      setOpt(o, o.choices[n][0]);
+    }
+  }
+  cardOv.addEventListener('click', (e) => { if (e.target === cardOv) closeCard(); });
+
+  /* ---------------- input pipeline ---------------- */
+  // The textarea updates immediately; effects are drawn afterwards in overlay layers.
+  let snap = null, bellTop = -1, composing = false;
+
+  /** Common prefix/suffix diff, anchored by the known selection so repeated letters land in the right spot. */
+  function diff(o, n, preStart, postCaret) {
+    const ml = Math.min(o.length, n.length);
+    let s = 0; while (s < ml && o[s] === n[s]) s++;
+    s = Math.min(s, preStart, postCaret);
+    let e = 0; const lim = Math.min(o.length, n.length) - s;
+    while (e < lim && o[o.length - 1 - e] === n[n.length - 1 - e]) e++;
+    return { start: s, removedEnd: o.length - e, insertedEnd: n.length - e };
+  }
+
+  ta.addEventListener('beforeinput', () => {
+    if (!snap) snap = { value: ta.value, s: ta.selectionStart };
+  });
+
+  ta.addEventListener('input', (e) => {
+    const pre = snap; snap = null;
+    const type = e.inputType || '';
+    saveText();
+    layoutSheet();
+    if (composing || e.isComposing || type === 'insertCompositionText') { updateCaret({ fast: true }); return; }
+    if (!pre || type.startsWith('history')) {          // undo / redo: instant, never animated
+      updateCaret({ instant: true });
+      if (!ta.value) memory.innerHTML = '';
+      return;
+    }
+    const now = ta.value;
+    const d = diff(pre.value, now, pre.s, ta.selectionStart);
+    const removed = d.removedEnd > d.start, inserted = d.insertedEnd > d.start;
+    let busy = false;
+    if (removed) busy = correction(pre.value, d.start, d.removedEnd) && !inserted;
+    if (inserted) {
+      const c = measure(now, d.insertedEnd - 1, d.insertedEnd).chars[0];
+      if (c && c.ch.trim() !== '') {
+        strike(c); busy = true;
+        if (c.left + c.width > ta.clientWidth - PADX - 6 * CW && c.top !== bellTop) { bellTop = c.top; sfx.bell(); }
+      }
+    }
+    if (!now) memory.innerHTML = '';
+    const before = caretPos.top;
+    const caret = updateCaret({ fast: d.insertedEnd - d.start <= 1 && d.removedEnd - d.start <= 1, holdGuide: busy });
+    if (caret.top > before && inserted && !now.slice(d.start, d.insertedEnd).includes('\n')) sfx.ratchet();  // soft wrap
+  });
+
+  ta.addEventListener('compositionstart', () => { composing = true; });
+  ta.addEventListener('compositionend', () => {
+    composing = false; snap = null;
+    const i = ta.selectionStart;
+    updateCaret({ fast: true, holdGuide: true });
+    if (i > 0) { const c = measure(ta.value, i - 1, i).chars[0]; if (c.ch.trim()) strike(c); else guideAfter(0); }
+    sfx.key();
+  });
+
+  /* clicking or arrowing elsewhere rolls that line onto the roller (after a drag ends) */
+  let selRaf = 0;
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement !== ta || selRaf) return;
+    selRaf = requestAnimationFrame(() => {
+      selRaf = 0;
+      if (caretIndex() !== caretIdx) updateCaret({ noRoll: mouseDown });
+    });
+  });
+  ta.addEventListener('mousedown', () => { mouseDown = true; goalLeft = null; });
+  window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
+
+  /* paste types itself out, capped in total time */
+  let pasting = null;
+  function insertText(t) {
+    snap = { value: ta.value, s: ta.selectionStart };
+    if (!document.execCommand('insertText', false, t)) {     // keeps native undo where supported
+      ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end');
+      ta.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: t }));
+    }
+  }
+  function flushPaste() {
+    if (!pasting) return;
+    cancelAnimationFrame(pasting.raf);
+    const rest = pasting.text.slice(pasting.i); pasting = null;
+    if (rest) insertText(rest);
+  }
+  ta.addEventListener('paste', (e) => {
+    const text = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (!text || !S.motion || S.pasteMs === 0) return;   // fall back to a normal paste
+    e.preventDefault(); flushPaste();
+    const per = Math.max(1, Math.ceil(text.length / Math.max(1, S.pasteMs / 16.7)));
+    pasting = { text, i: 0, raf: 0, n: 0 };
+    const step = () => {
+      if (!pasting) return;
+      const chunk = pasting.text.slice(pasting.i, pasting.i + per);
+      pasting.i += per; lastKey = chunk[chunk.length - 1];
+      insertText(chunk);
+      tapChar(lastKey);
+      if (pasting && pasting.n++ % 3 === 0) sfx.key();
+      if (pasting && pasting.i < pasting.text.length) pasting.raf = requestAnimationFrame(step); else pasting = null;
+    };
+    step();
+  });
+
+  /* ---------------- keys ---------------- */
+  const mod = (e) => e.metaKey || e.ctrlKey;
+  function togglePanel() {
+    if (!panel.classList.contains('open')) buildPanel();
+    panel.classList.toggle('open');
+    if (!panel.classList.contains('open')) ta.focus();
+  }
+  window.addEventListener('keydown', (e) => {
+    // fine-tuning panel for development: ⌥⌘.
+    if (mod(e) && e.altKey && e.code === 'Period') { e.preventDefault(); closeCard(); closePicker(); togglePanel(); return; }
+    if (e.key === 'Escape' && panel.classList.contains('open')) { panel.classList.remove('open'); ta.focus(); return; }
+    if (isOpen(sheetsOv)) return pickerKey(e);
+    if (isOpen(cardOv)) return cardKey(e);
+    if (mod(e) && e.code === 'Period') { e.preventDefault(); openCard(); return; }
+    if (mod(e) && e.code === 'KeyO') { e.preventDefault(); openPicker(); return; }
+    if (mod(e) && e.altKey && e.code === 'KeyN') { e.preventDefault(); openSheet(null); return; }
+    if (mod(e) && e.shiftKey && e.code === 'KeyE') {
+      e.preventDefault();
+      S.backspace = S.backspace === 'fluid' ? 'vanish' : 'fluid'; commit(); buildPanel();
+      toast(S.backspace === 'fluid' ? 'Eraser: correction fluid' : 'Eraser: vanishing ink');
+      return;
+    }
+    if (mod(e) && e.shiftKey && e.code === 'KeyF') {
+      e.preventDefault();
+      document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+      return;
+    }
+    if (e.target !== ta) return;
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') goalLeft = null;
+    if (!mod(e)) keyDown(e.code);                       // the matching key on the machine goes down
+    if (feeding) { e.preventDefault(); return; }
+    if (pasting) flushPaste();
+    if (e.isComposing) return;
+    if (e.key === 'Tab') { e.preventDefault(); lastKey = ' '; insertText('    '); sfx.space(); return; }
+    if (mod(e) || e.altKey && e.key.length !== 1) return;
+    if (e.key === 'Enter') { sfx.ret(); return; }
+    if (e.key === 'Backspace' || e.key === 'Delete') { if (S.backspace === 'fluid') sfx.soft(); return; }
+    if (e.key === ' ') { lastKey = ' '; sfx.space(); return; }
+    if (e.key.length === 1) { lastKey = e.key; sfx.key(); }
+  });
+
+  window.addEventListener('keyup', (e) => keyUp(e.code));
+  window.addEventListener('blur', () => Object.keys(keyEls).forEach(keyUp));
+
+  lamp.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus on the page
+  lamp.addEventListener('click', () => { document.body.classList.toggle('lamp-unlit'); sfx.lamp(); });
+  machine.addEventListener('mousedown', (e) => { e.preventDefault(); ta.focus(); });  // keep focus in the editor
+  machine.querySelector('.knob.l').addEventListener('click', openPicker);   // left knob: the sheets
+  machine.querySelector('.knob.r').addEventListener('click', openCard);     // right knob: settings
+
+  /* ---------------- persistence & boot ---------------- */
+  let saveTimer = 0;
+  function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300); }
+  ta.value = current.text;
+  window.addEventListener('beforeunload', flushSave);
+
+  window.addEventListener('resize', () => apply());
+  document.addEventListener('mousedown', (e) => {
+    if (e.target.closest && e.target.closest('.overlay')) return;
+    if (!panel.contains(e.target) && e.target !== lamp && e.target !== ta) setTimeout(() => ta.focus());
+  });
+
+  buildPanel();
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  apply();
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => apply());
+  setTimeout(() => { $('#hint').style.opacity = 0; }, 6000);
+})();
+</script>
+</body>
+</html>

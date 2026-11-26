@@ -340,6 +340,8 @@
   #hint span:hover { color: rgba(246,238,224,.95); }
   #hint i { font-style: normal; opacity: .55; margin-left: .6em; }
   #hint b { font-weight: inherit; opacity: .4; margin: 0 1.1em; }
+  #hint .embed-only { display: none; }
+  body.embed #hint .embed-only { display: inline; }
   #toast { bottom: 36px; opacity: 0; transition: opacity .3s; color: rgba(236,226,210,.8); }
   #toast.on { opacity: 1; }
   #panel kbd { font: 11px ui-monospace, monospace; background: #3a332c; border-radius: 4px; padding: 1px 5px; }
@@ -464,7 +466,7 @@
   <div id="cord" title="Focus / even light"></div>
 
   <nav id="hint">
-    <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span>
+    <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span><b class="embed-only">·</b><span class="embed-only" data-act="exit">Editor<i>esc</i></span>
   </nav>
   <div class="overlay" id="cardOv" tabindex="-1"><div id="card" class="paperish"></div></div>
   <div class="overlay" id="sheets" tabindex="-1">
@@ -483,6 +485,10 @@
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* not persisted */ } },
   };
+  // Inside the Obsidian plugin the note and settings come from the host and are saved through it.
+  const EMBED = !!window.TYPIST_EMBED;
+  let hostLoaded = !EMBED;
+  const toHost = (msg) => { if (EMBED) window.parent.postMessage(msg, '*'); };
   const ta = $('#ta'), page = $('#page'), content = $('#content'), memory = $('#memory');
   const sheetLayer = $('#sheetLayer'), sheet = $('#sheet'), fx = $('#fx'), memClip = $('#memClip');
   const paperClipLayers = [ta, fx, memClip];
@@ -506,7 +512,10 @@
   const saved = JSON.parse(store.get('typist.settings.v4') || '{}');
   if (saved.fluidHoldMs === 1400) delete saved.fluidHoldMs;   // previous default; the shorter hold applies
   let S = { ...DEFAULTS, ...saved };
-  const saveSettings = () => store.set('typist.settings.v4', JSON.stringify(S));
+  const saveSettings = () => {
+    if (EMBED) toHost({ type: 'typist:settings', settings: S });
+    else store.set('typist.settings.v4', JSON.stringify(S));
+  };
 
   const SCHEMA = [
     ['sec', 'Typebar & carriage'],
@@ -1054,7 +1063,12 @@
     }
     return store.get('typist.text') || '';
   }
-  function saveNow() { clearTimeout(saveTimer); store.set('typist.doc', toMarkdown(ta.value)); }
+  function saveNow() {
+    clearTimeout(saveTimer);
+    if (!hostLoaded) return;   // never overwrite a note before it has been received
+    if (EMBED) toHost({ type: 'typist:change', markdown: toMarkdown(ta.value) });
+    else store.set('typist.doc', toMarkdown(ta.value));
+  }
 
   let pages = [[0, 1]], curPage = 0, turning = false;
   const lineOfTop = (top) => Math.round((top - PAD) / LH);
@@ -1361,6 +1375,9 @@
     if (e.key === 'Escape' && panel.classList.contains('open')) { panel.classList.remove('open'); ta.focus(); return; }
     if (isOpen(sheetsOv)) return pickerKey(e);
     if (isOpen(cardOv)) return cardKey(e);
+    if (EMBED && e.key === 'Escape' && !panel.classList.contains('open')) {
+      e.preventDefault(); saveNow(); toHost({ type: 'typist:exit' }); return;
+    }
     if (mod(e) && e.code === 'Period') { e.preventDefault(); openCard(); return; }
     if (mod(e) && e.code === 'KeyO') { e.preventDefault(); openPicker(); return; }
     if (mod(e) && e.altKey && e.code === 'KeyN') { e.preventDefault(); newPage(); return; }
@@ -1437,12 +1454,13 @@
     if (act === 'sheets') openPicker();
     else if (act === 'new') { ta.focus(); newPage(); }
     else if (act === 'settings') openCard();
+    else if (act === 'exit') { saveNow(); toHost({ type: 'typist:exit' }); }
   });
 
   /* ---------------- persistence & boot ---------------- */
   let saveTimer = 0;
   function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
-  ta.value = loadDoc();
+  ta.value = EMBED ? '' : loadDoc();
   window.addEventListener('beforeunload', saveNow);
 
   window.addEventListener('resize', () => apply());
@@ -1457,6 +1475,22 @@
   apply();
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => apply());
   showHint(6000);
+
+  if (EMBED) {
+    document.body.classList.add('embed');
+    window.addEventListener('message', (e) => {
+      if (e.source !== window.parent || !e.data || e.data.type !== 'typist:load') return;
+      if (e.data.settings) S = { ...DEFAULTS, ...e.data.settings };
+      const text = fromMarkdown(e.data.markdown || '');
+      hostLoaded = true;
+      if (ta.value !== text) {   // skip the echo of our own save
+        ta.value = text; memory.innerHTML = '';
+        ta.setSelectionRange(text.length, text.length);
+      }
+      apply(); buildPanel(); ta.focus();
+    });
+    toHost({ type: 'typist:ready' });
+  }
 })();
 </script>
 </body>

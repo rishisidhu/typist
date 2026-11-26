@@ -34,6 +34,20 @@ export already honours:
 <div style="page-break-after: always; break-after: page;"></div>
 ```
 
+## Trying it in Obsidian (test build)
+
+`plugin/` holds a test build of the Obsidian plugin. It opens a note in a Typist view that hosts
+the prototype surface; Obsidian reads and saves the note, and settings are stored with the plugin.
+
+```sh
+npm run build
+npm run install:obsidian -- "/path/to/test vault"
+```
+
+Then enable **Typist** under Settings → Community plugins. Open a note and use the keyboard ribbon
+icon, the command **Typist: Open current note in Typist**, or **Open in Typist** in a file's menu.
+Esc returns to the normal editor.
+
 ## Feature check
 
 `npm install` once, then `npm test`. The check opens the prototype in headless Chrome and verifies

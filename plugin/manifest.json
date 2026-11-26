@@ -1,0 +1,9 @@
+{
+  "id": "typist",
+  "name": "Typist",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Write a note on a typewriter: a fixed typing line on a roller, a typebar that strikes each letter, correction fluid and paginated sheets.",
+  "author": "Rishi",
+  "isDesktopOnly": true
+}

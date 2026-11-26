@@ -4,3 +4,6 @@ node_modules/
 
 # Reference material (third-party screenshots), kept local only
 inspiration/
+
+# Build output
+dist/

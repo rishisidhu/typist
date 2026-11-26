@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/features.test.mjs"
+    "test": "node tests/features.test.mjs",
+    "build": "node scripts/build.mjs",
+    "install:obsidian": "node scripts/install-obsidian.mjs"
   },
   "devDependencies": {
     "puppeteer-core": "^23.0.0"

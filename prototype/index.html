@@ -240,22 +240,63 @@
             mask-image: radial-gradient(calc(var(--spread) * .45vw) 110vh at 50% -4vh, transparent 25%, #000 100%);
     transition: background .4s;
   }
+  /* Spot vs wide: the wide lamp is a long tube that lights the page evenly. */
+  body { --lamp-half: 43px; }
+  body.lamp-wide { --lamp-half: min(40vw, 620px); }
+  #shadeWide {
+    position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
+    background: rgba(14,9,4,calc(var(--shade) * .7));
+    -webkit-mask-image: radial-gradient(160vw 190vh at 50% 0, transparent 52%, #000 100%);
+            mask-image: radial-gradient(160vw 190vh at 50% 0, transparent 52%, #000 100%);
+    transition: opacity .5s;
+  }
+  #shade { transition: background .4s, opacity .5s; }
+  body.lamp-wide #shade { opacity: 0; }
+  body.lamp-wide #shadeWide { opacity: 1; }
+  #tube {
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+    width: min(88vw, 1300px); height: 110vh; opacity: 0;
+    mix-blend-mode: screen; filter: blur(26px); transition: opacity .5s;
+    clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
+    background: linear-gradient(to bottom, rgba(255,240,212,1) 0%, rgba(255,229,186,.86) 45%, rgba(255,216,164,.72) 100%);
+  }
+  body.lamp-wide #tube { opacity: calc(var(--cone) * .9); }
+  body.lamp-wide #cone-wrap, body.lamp-wide #hot { opacity: 0; }
   #lamp {
     position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 5;
-    width: 86px; height: 17px; cursor: pointer;
+    width: calc(var(--lamp-half) * 2); height: 17px; cursor: pointer;
     background: linear-gradient(#2c2824, #131110);
     border-radius: 0 0 44px 44px / 0 0 15px 15px;
     box-shadow: 0 2px 7px rgba(0,0,0,.4);
+    transition: width .5s cubic-bezier(.3,.7,.3,1), height .5s, border-radius .5s;
   }
+  body.lamp-wide #lamp { height: 12px; border-radius: 0 0 8px 8px; }
+  /* Pull cord beside the lamp: switches between spot and wide. */
+  #cord {
+    position: fixed; top: 0; left: calc(50% + var(--lamp-half) + 10px); z-index: 5;
+    width: 16px; height: 52px; cursor: pointer;
+    transition: left .5s cubic-bezier(.3,.7,.3,1);
+  }
+  #cord::before {
+    content: ""; position: absolute; left: 7.5px; top: 0; width: 1px; height: 40px;
+    background: linear-gradient(#4a453f, #a8a196);
+  }
+  #cord::after {
+    content: ""; position: absolute; left: 4px; top: 38px; width: 8px; height: 10px;
+    border-radius: 3px 3px 4px 4px;
+    background: radial-gradient(circle at 40% 35%, #f2eee6 0%, #b8b1a5 60%, #7d776d 100%);
+    box-shadow: 0 1px 2px rgba(0,0,0,.45);
+  }
+  #cord:hover::after { filter: brightness(1.12); }
   #lamp::after {
     content: ""; position: absolute; left: 13px; right: 13px; bottom: -1px; height: 3px; border-radius: 3px;
     background: #fff1d0; box-shadow: 0 0 16px 6px rgba(255,220,155,.95), 0 4px 34px 10px rgba(255,210,140,.5);
     transition: opacity .25s;
   }
-  body.lamp-unlit #cone-wrap, body.lamp-unlit #hot { opacity: 0; }
+  body.lamp-unlit #cone-wrap, body.lamp-unlit #hot, body.lamp-unlit #tube { opacity: 0; }
   body.lamp-unlit #lamp::after { opacity: .08; }
-  body.no-lamp #lightIn, body.no-lamp #shade, body.no-lamp #lamp { display: none; }
-  body.no-lamp-head #lamp { opacity: 0; }
+  body.no-lamp #lightIn, body.no-lamp #shade, body.no-lamp #shadeWide, body.no-lamp #lamp, body.no-lamp #cord { display: none; }
+  body.no-lamp-head #lamp, body.no-lamp-head #cord { opacity: 0; pointer-events: none; }
 
   /* ---------- hint, toast + tuning panel (prototype only) ---------- */
   /* Hints and notices: plain letterspaced text over the machine body. */
@@ -369,7 +410,7 @@
   <div id="page">
     <div id="under">
       <div id="sheetLayer"><div id="sheet"></div></div>
-      <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div></div>
+      <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div><div id="tube"></div></div>
       <div id="memClip"><div id="memory"></div></div>
     </div>
     <textarea id="ta" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Page"></textarea>
@@ -389,7 +430,9 @@
   <div id="tguide"></div>
 
   <div id="shade"></div>
+  <div id="shadeWide"></div>
   <div id="lamp" title="Lamp"></div>
+  <div id="cord" title="Spot / wide light"></div>
 
   <nav id="hint">
     <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span>
@@ -408,6 +451,7 @@
   const $ = (s) => document.querySelector(s);
   const ta = $('#ta'), page = $('#page'), content = $('#content'), memory = $('#memory');
   const sheetLayer = $('#sheetLayer'), sheet = $('#sheet'), fx = $('#fx'), memClip = $('#memClip');
+  const paperClipLayers = [ta, fx, memClip];
   const panel = $('#panel'), lamp = $('#lamp'), bar = $('#typebar'), tguide = $('#tguide'), machine = $('#machine');
   const toastEl = $('#toast');
 
@@ -416,7 +460,7 @@
   const DEFAULTS = {
     strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
     backspace: 'fluid', fixMs: 300, fluidHoldMs: 1400, inkMemory: false,
-    lamp: true, lampHead: true, warmth: 1.1, shade: .5, spread: 140,
+    lamp: true, lampHead: true, lampShape: 'spot', warmth: 1.1, shade: .5, spread: 140,
     sound: true, volume: .45,
     fontSize: 20, showCaret: false, motion: !reduceMotion, pasteMs: 1000, machine: 'full',
   };
@@ -443,6 +487,7 @@
     ['sec', 'Lamp'],
     ['lamp', 'Lighting'],
     ['lampHead', 'Show lamp fixture'],
+    ['lampShape', 'Lamp shape', [['spot', 'Spot'], ['wide', 'Wide (even light)']]],
     ['warmth', 'Light intensity', 0, 1.6, .01, ''],
     ['shade', 'Room darkness', 0, .92, .01, ''],
     ['spread', 'Cone width', 60, 240, 1, 'vw'],
@@ -529,6 +574,7 @@
     cl.toggle('show-caret', S.showCaret);
     cl.toggle('no-lamp', !S.lamp);
     cl.toggle('no-lamp-head', !S.lampHead);
+    cl.toggle('lamp-wide', S.lampShape === 'wide');
     cl.toggle('machine-roller', S.machine === 'roller');
     cl.toggle('machine-paper', S.machine === 'paper');
     if (master) master.gain.value = S.volume;
@@ -665,9 +711,13 @@
     // Only the current page is visible: clip text and effects to its lines.
     const [start, end] = pages[curPage] || [0, 1];
     const top = PAD + start * LH - y;   // the top margin stays blank
-    const bottom = curPage === pages.length - 1 ? 0 : Math.max(0, innerHeight - (PAD + end * LH - y));
-    const clip = `inset(${top}px -60px ${bottom}px -60px)`;
-    ta.style.clipPath = clip; fx.style.clipPath = clip; memClip.style.clipPath = clip;
+    const last = curPage === pages.length - 1;
+    // Insets are measured from each layer's own box; the textarea is taller than the screen
+    // because of its scroll padding, so the bottom inset differs per layer.
+    for (const el of paperClipLayers) {
+      const bottom = last ? -60 : el.offsetHeight - (PAD + end * LH - y);
+      el.style.clipPath = `inset(${top}px -60px ${bottom}px -60px)`;
+    }
     // The sheet ends where it wraps behind the roller (paper-only mode has no roller).
     const sheetTop = PAD + (start - 2.2) * LH, full = (PAGE_LINES + 4.4) * LH;
     const behindRoller = ROLLER_Y + 10 + y - sheetTop;
@@ -690,10 +740,11 @@
     const lineChanged = caret.top !== caretPos.top;
     caretPos = caret; caretIdx = idx;
     const p = pageOfLine(lineOfTop(caret.top));
-    let startedTurn = false;
-    if (p !== curPage) {
-      if (instant || !S.motion || turning) { curPage = p; applyPage(); }
-      else { turnPage(p > curPage ? 1 : -1); startedTurn = true; }   // the turn positions the paper itself
+    // While a page turn is running nothing else moves the paper; the turn settles on the final caret.
+    let startedTurn = turning;
+    if (p !== curPage && !turning) {
+      if (instant || !S.motion) { curPage = p; applyPage(); }
+      else { turnPage(p > curPage ? 1 : -1); startedTurn = true; }
     }
     if (!holdGuide) moveGuide(caret.left, instant ? 0 : fast ? Math.min(55, S.glideMs) : S.glideMs);
     if (!noRoll && !startedTurn) {
@@ -731,9 +782,12 @@
     sfx.ratchet();
     updateCaret({});
   }
+  let wheelQuietUntil = 0;
   window.addEventListener('wheel', (e) => {
     if (panel.contains(e.target) || document.querySelector('.overlay.open')) return;
     e.preventDefault();
+    // Ignore scrolling during a page turn and the trackpad momentum that follows it.
+    if (turning || performance.now() < wheelQuietUntil) { wheelAcc = 0; wheelQuietUntil = performance.now() + 180; return; }
     wheelAcc += e.deltaMode === 1 ? e.deltaY * LH : e.deltaY;
     const step = LH * 1.25;
     let n = 0;
@@ -976,9 +1030,10 @@
   async function turnPage(dir) {
     turning = true;
     sfx.feed();
+    const fade = S.machine === 'roller';   // only the slim roller leaves the area below the paper uncovered
     const outFrames = dir > 0
       ? [{ translate: '0 0' }, { translate: '0 -100vh' }]
-      : [{ translate: '0 0', opacity: 1 }, { translate: '0 35vh', opacity: 0 }];
+      : [{ translate: '0 0', opacity: 1 }, { translate: '0 40vh', opacity: fade ? 0 : 1 }];
     const outs = paperLayers().map((el) => el.animate(outFrames,
       { duration: 340, easing: 'cubic-bezier(.55,0,.75,.35)', fill: 'forwards' }));
     await Promise.all(outs.map((x) => x.finished));
@@ -992,6 +1047,7 @@
     outs.forEach((x) => x.cancel());
     await Promise.all(ins.map((x) => x.finished));
     turning = false;
+    wheelQuietUntil = performance.now() + 250;
     updateCaret({ instant: true });
   }
   /** Insert an explicit page break at the cursor. */
@@ -1075,6 +1131,8 @@
   const OPTS = [
     { label: 'Eraser', get: () => S.backspace, choices: [['fluid', 'Correction fluid'], ['vanish', 'Vanishing ink']],
       set: (v) => { S.backspace = v; } },
+    { label: 'Lamp', get: () => S.lampShape, choices: [['spot', 'Spot'], ['wide', 'Wide']],
+      set: (v) => { S.lampShape = v; } },
     { label: 'Light', get: () => (S.lamp ? nearestPreset() : 'off'), choices: [['off', 'Off'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']],
       set: (v) => { if (v === 'off') S.lamp = false; else { S.lamp = true; Object.assign(S, PRESETS[v]); } } },
     { label: 'Sound', get: () => (!S.sound ? 'off' : S.volume < .4 ? 'soft' : 'full'), choices: [['off', 'Off'], ['soft', 'Soft'], ['full', 'Full']],
@@ -1268,6 +1326,14 @@
 
   lamp.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus on the page
   lamp.addEventListener('click', () => { document.body.classList.toggle('lamp-unlit'); sfx.lamp(); });
+  const cord = $('#cord');
+  cord.addEventListener('mousedown', (e) => e.preventDefault());
+  cord.addEventListener('click', () => {
+    S.lampShape = S.lampShape === 'wide' ? 'spot' : 'wide';
+    commit(); sfx.lamp();
+    if (S.motion) cord.animate([{ translate: '0 0' }, { translate: '0 7px' }, { translate: '0 0' }],
+      { duration: 280, easing: 'cubic-bezier(.3,.7,.4,1)' });
+  });
   machine.addEventListener('mousedown', (e) => { e.preventDefault(); ta.focus(); });  // keep focus in the editor
   machine.querySelector('.knob.l').addEventListener('click', openPicker);   // left knob: pages
   machine.querySelector('.knob.r').addEventListener('click', openCard);     // right knob: settings
@@ -1314,7 +1380,7 @@
   window.addEventListener('resize', () => apply());
   document.addEventListener('mousedown', (e) => {
     if (e.target.closest && e.target.closest('.overlay, #hint')) return;
-    if (!panel.contains(e.target) && e.target !== lamp && e.target !== ta) setTimeout(() => ta.focus());
+    if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== ta) setTimeout(() => ta.focus());
   });
 
   buildPanel();

@@ -33,3 +33,9 @@ export already honours:
 ```html
 <div style="page-break-after: always; break-after: page;"></div>
 ```
+
+## Feature check
+
+`npm install` once, then `npm test`. The check opens the prototype in headless Chrome and verifies
+each feature (typebar, keyboard, erasers, paste, paging, lamp, settings, persistence, machine modes)
+through what appears on the page. Set `CHROME_PATH` if Chrome is not in the default macOS location.

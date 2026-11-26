@@ -1,0 +1,11 @@
+{
+  "name": "typist",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/features.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^23.0.0"
+  }
+}

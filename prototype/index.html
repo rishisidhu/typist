@@ -13,7 +13,7 @@
     --paper: #f1ece2;
     --ink: #26221d;
     --ink-strong: #0d0b09;
-    --fluid: #fffdf6;
+    --fluid: #fbfcfd;
     --magic: #c9a24a;
     --cone: 1;          /* main cone opacity */
     --hot: .5;          /* extra hot-spot under the lamp */
@@ -92,9 +92,14 @@
     text-shadow: 0 0 .5px rgba(38,34,29,.65);
   }
   .ghost.stamp { color: var(--ink-strong); transform-origin: 50% 70%; }
-  .ghost.fluid {   /* correction fluid in the shape of the letters */
+  /* Correction fluid in the shape of the letters: a cooler, chalkier white than the paper with a
+     faint raised edge, so it stays visible even where the lamp makes the paper nearly white. */
+  .ghost.fluid {
     color: var(--fluid); -webkit-text-stroke: 2.6px var(--fluid); paint-order: stroke fill;
-    text-shadow: 0 0 1px rgba(60,50,40,.18), 0 .5px .5px rgba(60,50,40,.10);
+    text-shadow:
+      0 0 .6px rgba(70,62,52,.45),
+      0 .9px 1.2px rgba(60,50,40,.30),
+      0 -.5px .5px rgba(255,255,255,.9);
   }
   .spark {
     position: absolute; width: 3px; height: 3px; border-radius: 50%;

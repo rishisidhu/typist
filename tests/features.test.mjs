@@ -101,6 +101,27 @@ await wait(300);
 check('Scrolling moves the cursor up a line', (await ev(() => { const t = document.querySelector('#ta'); return t.value.slice(0, t.selectionStart).split('\n').length; })) === l0 - 1);
 await combo(['Meta'], 'ArrowDown'); await wait(300);
 
+// 9b continuous scrolling keeps working across page turns (no click needed)
+{
+  const long = Array.from({ length: 90 }, (_, i) => 'Row ' + (i + 1)).join('\n');
+  const saved = await text();
+  await ev((t) => { const ta = document.querySelector('#ta'); ta.focus(); ta.select(); document.execCommand('insertText', false, t); }, long);
+  await wait(1500);
+  const lineNow = () => ev(() => { const t = document.querySelector('#ta'); return t.value.slice(0, t.selectionStart).split('\n').length; });
+  const start = await lineNow();
+  // 3 seconds of steady upward scrolling, like a long trackpad swipe: crosses two page boundaries
+  await ev(async () => {
+    const ta = document.querySelector('#ta');
+    for (let i = 0; i < 100; i++) { ta.dispatchEvent(new WheelEvent('wheel', { deltaY: -14, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); }
+  });
+  await wait(1200);
+  const end = await lineNow();
+  // page 3 starts at line 81; reaching well into page 2 means scrolling resumed after the turn
+  check('Continuous scrolling keeps going after a page turn', end <= 75, `line ${start} -> ${end}`);
+  await ev((t) => { const ta = document.querySelector('#ta'); ta.select(); document.execCommand('insertText', false, t); }, saved);
+  await wait(1500);
+}
+
 // 10 lever inserts a page break
 const lv = await ev(() => { const r = document.querySelector('.lever').getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; });
 await p.mouse.click(lv[0], lv[1]); await wait(1500);

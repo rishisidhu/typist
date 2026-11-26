@@ -825,8 +825,9 @@
   window.addEventListener('wheel', (e) => {
     if (panel.contains(e.target) || document.querySelector('.overlay.open')) return;
     e.preventDefault();
-    // Ignore scrolling during a page turn and the trackpad momentum that follows it.
-    if (turning || performance.now() < wheelQuietUntil) { wheelAcc = 0; wheelQuietUntil = performance.now() + 180; return; }
+    // Ignore scrolling during a page turn and for a fixed moment after it (trackpad momentum).
+    // The window is never extended by further events, so continued scrolling resumes on its own.
+    if (turning || performance.now() < wheelQuietUntil) { wheelAcc = 0; return; }
     wheelAcc += e.deltaMode === 1 ? e.deltaY * LH : e.deltaY;
     const step = LH * 1.25;
     let n = 0;
@@ -1100,8 +1101,9 @@
     outs.forEach((x) => x.cancel());
     await Promise.all(ins.map((x) => x.finished));
     turning = false;
-    wheelQuietUntil = performance.now() + 250;
+    wheelQuietUntil = performance.now() + 300;
     updateCaret({ instant: true });
+    if (!document.querySelector('.overlay.open')) ta.focus({ preventScroll: true });
   }
   /** Insert an explicit page break at the cursor. */
   function newPage() {

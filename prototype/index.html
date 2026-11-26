@@ -19,6 +19,7 @@
     --hot: .5;          /* extra hot-spot under the lamp */
     --shade: .5;        /* room darkness outside the cone */
     --spread: 140;      /* cone width in vw */
+    --pool-y: 60vh;     /* set from JS: centre of the typing line */
     --fs: 20px;         /* type size */
     --roller-top: 70vh; /* set from JS: just under the typing line */
     --font: "Courier Prime", "Courier New", Courier, monospace;
@@ -52,7 +53,15 @@
     position: absolute; top: 0; left: 50%; transform: translateX(-50%);
     mix-blend-mode: screen; transition: opacity .35s;
   }
-  #cone-wrap { width: calc(var(--spread) * 1vw); height: 110vh; filter: blur(30px); opacity: var(--cone); }
+  #cone-wrap { width: calc(var(--spread) * 1vw); height: 110vh; filter: blur(30px); opacity: calc(var(--cone) * .55); }
+  /* Pool of light on the typing line (focus lamp). */
+  #pool {
+    position: absolute; left: 50%; top: var(--pool-y); translate: -50% -50%;
+    width: min(calc(var(--spread) * .95vw), 1600px); height: 62vh;
+    mix-blend-mode: screen; opacity: var(--cone); transition: opacity .5s;
+    background: radial-gradient(ellipse 48% 48% at 50% 50%,
+      rgba(255,238,204,1) 0%, rgba(255,226,182,.75) 32%, rgba(255,210,156,.32) 62%, rgba(255,200,140,0) 100%);
+  }
   #cone {
     position: absolute; inset: 0;
     clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
@@ -60,7 +69,7 @@
       rgba(255,232,186,1) 0%, rgba(255,214,150,.85) 30%, rgba(255,192,118,.4) 60%, rgba(255,180,100,0) 88%);
   }
   #hot {
-    width: calc(var(--spread) * .55vw); height: 75vh; filter: blur(40px); opacity: var(--hot);
+    width: calc(var(--spread) * .55vw); height: 75vh; filter: blur(40px); opacity: calc(var(--hot) * .6);
     background: radial-gradient(ellipse 50% 100% at 50% 0%, rgba(255,244,220,1) 0%, rgba(255,226,170,.6) 45%, rgba(255,210,150,0) 100%);
   }
 
@@ -236,8 +245,15 @@
   #shade {
     position: fixed; inset: 0; pointer-events: none; z-index: 4;
     background: rgba(14,9,4,var(--shade));
-    -webkit-mask-image: radial-gradient(calc(var(--spread) * .45vw) 110vh at 50% -4vh, transparent 25%, #000 100%);
-            mask-image: radial-gradient(calc(var(--spread) * .45vw) 110vh at 50% -4vh, transparent 25%, #000 100%);
+    /* Darkness everywhere except under the lamp and in the pool of light on the typing line. */
+    -webkit-mask-image:
+      radial-gradient(calc(var(--spread) * .34vw) 100vh at 50% -4vh, transparent 22%, #000 100%),
+      radial-gradient(calc(var(--spread) * .42vw) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
+    -webkit-mask-composite: source-in;
+    mask-image:
+      radial-gradient(calc(var(--spread) * .34vw) 100vh at 50% -4vh, transparent 22%, #000 100%),
+      radial-gradient(calc(var(--spread) * .42vw) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
+    mask-composite: intersect;
     transition: background .4s;
   }
   /* Spot vs wide: the wide lamp is a long tube that lights the page evenly. */
@@ -253,15 +269,16 @@
   #shade { transition: background .4s, opacity .5s; }
   body.lamp-wide #shade { opacity: 0; }
   body.lamp-wide #shadeWide { opacity: 1; }
+  /* Even light: a single broad wash that fades to nothing before the element's edges. */
   #tube {
-    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-    width: min(88vw, 1300px); height: 110vh; opacity: 0;
-    mix-blend-mode: screen; filter: blur(26px); transition: opacity .5s;
-    clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
-    background: linear-gradient(to bottom, rgba(255,240,212,1) 0%, rgba(255,229,186,.86) 45%, rgba(255,216,164,.72) 100%);
+    position: absolute; top: -10vh; left: 50%; transform: translateX(-50%);
+    width: 150vw; height: 170vh; opacity: 0;
+    mix-blend-mode: screen; transition: opacity .5s;
+    background: radial-gradient(ellipse 46% 92% at 50% 0%,
+      rgba(255,240,214,1) 0%, rgba(255,233,196,.9) 30%, rgba(255,224,180,.72) 58%, rgba(255,214,164,.35) 80%, rgba(255,205,150,0) 100%);
   }
   body.lamp-wide #tube { opacity: calc(var(--cone) * .9); }
-  body.lamp-wide #cone-wrap, body.lamp-wide #hot { opacity: 0; }
+  body.lamp-wide #cone-wrap, body.lamp-wide #hot, body.lamp-wide #pool { opacity: 0; }
   #lamp {
     position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 5;
     width: calc(var(--lamp-half) * 2); height: 17px; cursor: pointer;
@@ -293,7 +310,7 @@
     background: #fff1d0; box-shadow: 0 0 16px 6px rgba(255,220,155,.95), 0 4px 34px 10px rgba(255,210,140,.5);
     transition: opacity .25s;
   }
-  body.lamp-unlit #cone-wrap, body.lamp-unlit #hot, body.lamp-unlit #tube { opacity: 0; }
+  body.lamp-unlit #cone-wrap, body.lamp-unlit #hot, body.lamp-unlit #tube, body.lamp-unlit #pool { opacity: 0; }
   body.lamp-unlit #lamp::after { opacity: .08; }
   body.no-lamp #lightIn, body.no-lamp #shade, body.no-lamp #shadeWide, body.no-lamp #lamp, body.no-lamp #cord { display: none; }
   body.no-lamp-head #lamp, body.no-lamp-head #cord { opacity: 0; pointer-events: none; }
@@ -410,7 +427,7 @@
   <div id="page">
     <div id="under">
       <div id="sheetLayer"><div id="sheet"></div></div>
-      <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div><div id="tube"></div></div>
+      <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div><div id="pool"></div><div id="tube"></div></div>
       <div id="memClip"><div id="memory"></div></div>
     </div>
     <textarea id="ta" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Page"></textarea>
@@ -432,7 +449,7 @@
   <div id="shade"></div>
   <div id="shadeWide"></div>
   <div id="lamp" title="Lamp"></div>
-  <div id="cord" title="Spot / wide light"></div>
+  <div id="cord" title="Focus / even light"></div>
 
   <nav id="hint">
     <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span>
@@ -487,7 +504,7 @@
     ['sec', 'Lamp'],
     ['lamp', 'Lighting'],
     ['lampHead', 'Show lamp fixture'],
-    ['lampShape', 'Lamp shape', [['spot', 'Spot'], ['wide', 'Wide (even light)']]],
+    ['lampShape', 'Lamp', [['spot', 'Focus (pool on the typing line)'], ['wide', 'Even (tube light)']]],
     ['warmth', 'Light intensity', 0, 1.6, .01, ''],
     ['shade', 'Room darkness', 0, .92, .01, ''],
     ['spread', 'Cone width', 60, 240, 1, 'vw'],
@@ -568,6 +585,7 @@
       : innerHeight - Math.round(LH * 1.9);   // paper only: the live line sits at the bottom of the screen
     ROLLER_Y = TYPE_Y + LH + 3;
     root.setProperty('--roller-top', ROLLER_Y + 'px');
+    root.setProperty('--pool-y', Math.round(TYPE_Y + LH * .5) + 'px');
     ta.style.paddingTop = TYPE_Y + 'px';
     ta.style.paddingBottom = innerHeight + 'px';
     const cl = document.body.classList;
@@ -1131,7 +1149,7 @@
   const OPTS = [
     { label: 'Eraser', get: () => S.backspace, choices: [['fluid', 'Correction fluid'], ['vanish', 'Vanishing ink']],
       set: (v) => { S.backspace = v; } },
-    { label: 'Lamp', get: () => S.lampShape, choices: [['spot', 'Spot'], ['wide', 'Wide']],
+    { label: 'Lamp', get: () => S.lampShape, choices: [['spot', 'Focus'], ['wide', 'Even']],
       set: (v) => { S.lampShape = v; } },
     { label: 'Light', get: () => (S.lamp ? nearestPreset() : 'off'), choices: [['off', 'Off'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']],
       set: (v) => { if (v === 'off') S.lamp = false; else { S.lamp = true; Object.assign(S, PRESETS[v]); } } },

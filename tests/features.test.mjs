@@ -46,6 +46,18 @@ check('Correction fluid holds after backspace', (await ev(() => document.querySe
 await wait(2000);
 check('Correction fluid fades afterwards', (await ev(() => document.querySelectorAll('.ghost.fluid').length)) === 0);
 
+// 2b deleting mid-line: the following text slides left, so no white-out may linger there
+await ev(() => { const t = document.querySelector('#ta'); t.setSelectionRange(3, 3); });
+await p.keyboard.press('Backspace'); await wait(700);
+check('Mid-line delete leaves no lingering white-out', (await ev(() => document.querySelectorAll('.ghost.fluid').length)) === 0);
+await ev(() => document.execCommand('undo')); await p.keyboard.press('End'); await wait(300);
+// 2c a white-out mark at the line end is cleared when an edit earlier on the line reflows it
+await p.keyboard.press('Backspace'); await wait(500);
+await ev(() => { const t = document.querySelector('#ta'); t.setSelectionRange(2, 2); });
+await p.keyboard.type('z'); await wait(300);
+check('Reflowing edit clears earlier white-out', (await ev(() => document.querySelectorAll('#memory .ghost.fluid').length)) === 0);
+await ev(() => document.execCommand('undo')); await ev(() => document.execCommand('undo')); await p.keyboard.press('End'); await wait(1500);
+
 // 3 eraser switch + vanishing ink
 await combo(['Meta', 'Shift'], 'KeyE'); await wait(100);
 check('Eraser switch notice', (await ev(() => document.querySelector('#toast').classList.contains('on') && document.querySelector('#toast').textContent)) === 'Eraser: vanishing ink');
@@ -149,7 +161,9 @@ for (const m of ['roller', 'paper', 'full']) {
   await ev((m) => { const s = JSON.parse(localStorage.getItem('typist.settings.v4')); s.machine = m; localStorage.setItem('typist.settings.v4', JSON.stringify(s)); }, m);
   await p.reload({ waitUntil: 'networkidle0' }); await wait(400);
   await p.keyboard.type('m'); await wait(60);
-  const st = await ev(() => ({ cls: document.body.className, bar: document.querySelector('#typebar').getAnimations().length }));
+  const st = await ev(() => ({ cls: document.body.className, bar: document.querySelector('#typebar').getAnimations().length,
+    rollerBottom: document.querySelector('#machine .roller').getBoundingClientRect().bottom }));
+  if (m === 'roller') check('Roller only: bar sits on the bottom edge', Math.abs(st.rollerBottom - 800) < 1, `bottom ${st.rollerBottom}`);
   check(`Machine mode "${m}" applies and typebar taps`, (m === 'full' ? !/machine-/.test(st.cls) : st.cls.includes('machine-' + m)) && st.bar > 0);
   await p.keyboard.press('Backspace'); await wait(400);
 }

@@ -177,6 +177,8 @@
   /* Paper only: no machine; the typebar and guide rise from the bottom edge of the screen. */
   body.machine-paper #machine { display: none; }
   body.machine-paper #hint, body.machine-paper #toast { color: rgba(38,34,29,.55); }
+  /* Roller only: the bar is the bottom edge, so hints sit on the bar itself. */
+  body.machine-roller #hint, body.machine-roller #toast { bottom: 5px; }
   body.machine-paper #hint span:hover { color: rgba(38,34,29,.9); }
   /* Paper lever (right side): pulling it replaces the sheet. */
   #machine .lever {
@@ -586,7 +588,7 @@
     ta.style.lineHeight = LH + 'px';
     // the typing line is fixed on screen; the roller sits right under it
     TYPE_Y = S.machine === 'full' ? Math.round(innerHeight * S.typeLine)
-      : S.machine === 'roller' ? Math.round(innerHeight * .8)
+      : S.machine === 'roller' ? innerHeight - 20 - 3 - LH   // the 20px roller touches the bottom edge
       : innerHeight - Math.round(LH * 1.9);   // paper only: the live line sits at the bottom of the screen
     ROLLER_Y = TYPE_Y + LH + 3;
     root.setProperty('--roller-top', ROLLER_Y + 'px');
@@ -928,15 +930,25 @@
     return out.filter((s) => s.text.trim() !== '');
   }
 
-  function correction(oldText, a, b) {
+  /** `linger` is false when text follows on the same line: it will slide into the gap at once. */
+  function correction(oldText, a, b, linger) {
     if (!S.motion) return false;
     const segs = segments(measure(oldText, a, b).chars);
     if (!segs.length) return false;
     if (S.backspace === 'vanish') { vanish(segs); return false; }
-    fluid(segs); return true;
+    fluid(segs, linger); return true;
   }
 
-  function fluid(segs) {
+  /** Remove dried white-out marks; used when an edit makes text reflow under them. */
+  function clearWhiteOut() {
+    for (const el of [...memory.children]) {
+      el.getAnimations().forEach((x) => x.cancel());
+      el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }], { duration: 160, fill: 'forwards' })
+        .onfinish = () => el.remove();
+    }
+  }
+
+  function fluid(segs, linger = true) {
     const T = S.fixMs;
     // the typebar comes up with a white applicator and dabs the last letter touched
     const last = segs[segs.length - 1], lc = last.chars[last.chars.length - 1];
@@ -953,15 +965,16 @@
       // below the text layer so new typing in the same spot appears on top of it.
       const wo = ghost(s.text, left, s.top, 'fluid');
       const keep = S.inkMemory ? .5 : 0;
-      const hold = S.fluidHoldMs, fade = 900;
+      const hold = linger ? S.fluidHoldMs : 0, fade = linger ? 900 : 260;
       wo.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
         { duration: 110, delay: Math.max(0, cover - 20), easing: 'ease-out', fill: 'both' }).onfinish = () => {
         wo.getAnimations().forEach((x) => x.cancel());
         memory.appendChild(wo);
-        wo.animate([{ opacity: 1 }, { opacity: 1, offset: hold / (hold + fade) }, { opacity: keep }],
+        const keepHere = linger ? keep : 0;
+        wo.animate([{ opacity: 1 }, { opacity: 1, offset: hold / (hold + fade) }, { opacity: keepHere }],
           { duration: hold + fade, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => {
-          if (!keep) return wo.remove();
-          wo.getAnimations().forEach((x) => x.cancel()); wo.style.opacity = keep;
+          if (!keepHere) return wo.remove();
+          wo.getAnimations().forEach((x) => x.cancel()); wo.style.opacity = keepHere;
         };
       };
     }
@@ -1235,7 +1248,13 @@
     const d = diff(pre.value, now, pre.s, ta.selectionStart);
     const removed = d.removedEnd > d.start, inserted = d.insertedEnd > d.start;
     let busy = false;
-    if (removed) busy = correction(pre.value, d.start, d.removedEnd) && !inserted;
+    // An edit with text after it on the same paragraph reflows that text, so existing
+    // white-out marks would end up on the wrong letters: clear them, and don't let new
+    // white-out linger where the following text slides in.
+    const paraEnd = now.indexOf('\n', d.insertedEnd);
+    const midLine = now.slice(d.insertedEnd, paraEnd < 0 ? now.length : paraEnd).replace(/\f/g, '').length > 0;
+    if (midLine) clearWhiteOut();
+    if (removed) busy = correction(pre.value, d.start, d.removedEnd, !midLine) && !inserted;
     if (inserted) {
       const c = measure(now, d.insertedEnd - 1, d.insertedEnd).chars[0];
       if (c && c.ch.trim() !== '') {

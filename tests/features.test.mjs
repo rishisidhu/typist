@@ -150,6 +150,24 @@ await p.keyboard.press('Backspace'); await wait(500);
 const lamp = await ev(() => { const r = document.querySelector('#lamp').getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; });
 await p.mouse.click(lamp[0], lamp[1]); await wait(200);
 check('Clicking the lamp switches it off', await ev(() => document.body.classList.contains('lamp-unlit')));
+await wait(450);
+// the typing line must be clearly darker with the lamp off: compare the paper's rendered brightness
+const shot = async () => {
+  const png = await p.screenshot({ clip: { x: 900, y: 455, width: 40, height: 20 }, encoding: 'base64' });
+  return ev(async (b64) => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data; let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += (d[i] + d[i + 1] + d[i + 2]) / 3;
+    return sum / (d.length / 4);
+  }, png);
+};
+const off = await shot();
+await p.mouse.click(lamp[0], lamp[1]); await wait(450);
+const on = await shot();
+check('Lamp off visibly darkens the page', on - off > 60, `brightness on ${Math.round(on)}, off ${Math.round(off)}`);
+await p.mouse.click(lamp[0], lamp[1]); await wait(100);
 await p.mouse.click(lamp[0], lamp[1]); await wait(200);
 const cord = await ev(() => { const r = document.querySelector('#cord').getBoundingClientRect(); return [r.x + 8, r.y + 42]; });
 await p.mouse.click(cord[0], cord[1]); await wait(300);

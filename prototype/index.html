@@ -317,7 +317,13 @@
   }
   body.lamp-unlit #cone-wrap, body.lamp-unlit #hot, body.lamp-unlit #tube, body.lamp-unlit #pool { opacity: 0; }
   body.lamp-unlit #lamp::after { opacity: .08; }
-  body.no-lamp #lightIn, body.no-lamp #shade, body.no-lamp #shadeWide, body.no-lamp #lamp, body.no-lamp #cord { display: none; }
+  /* With the lamp off the whole room dims evenly; only ambient light remains. */
+  #lampOff {
+    position: fixed; inset: 0; z-index: 4; pointer-events: none;
+    background: rgba(10,7,4,.58); opacity: 0; transition: opacity .35s ease;
+  }
+  body.lamp-unlit #lampOff { opacity: 1; }
+  body.no-lamp #lightIn, body.no-lamp #shade, body.no-lamp #shadeWide, body.no-lamp #lamp, body.no-lamp #cord, body.no-lamp #lampOff { display: none; }
   body.no-lamp-head #lamp, body.no-lamp-head #cord { opacity: 0; pointer-events: none; }
 
   /* ---------- hint, toast + tuning panel (prototype only) ---------- */
@@ -453,6 +459,7 @@
 
   <div id="shade"></div>
   <div id="shadeWide"></div>
+  <div id="lampOff"></div>
   <div id="lamp" title="Lamp"></div>
   <div id="cord" title="Focus / even light"></div>
 

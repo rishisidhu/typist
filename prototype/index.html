@@ -146,6 +146,22 @@
   }
   #machine .knob.l { left: 4px; } #machine .knob.r { right: 4px; }
   #machine .knob { cursor: pointer; transition: filter .2s; }
+  /* Paper lever (right side): pulling it replaces the sheet. */
+  #machine .lever {
+    position: absolute; right: 21px; top: -44px; width: 4px; height: 42px; border-radius: 2px;
+    transform-origin: 50% 100%; rotate: 24deg; cursor: pointer;
+    background: linear-gradient(90deg, #5d5852 0%, #d8d3ca 42%, #f3f0ea 50%, #9a948a 68%, #4e4a45 100%);
+    box-shadow: 1.5px 1px 2px rgba(0,0,0,.35); transition: filter .2s;
+  }
+  #machine .lever::before {
+    content: ""; position: absolute; left: -5px; top: -10px; width: 14px; height: 14px; border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #4d4843 0%, #1b1917 60%, #0c0b0a 100%);
+    box-shadow: 0 1px 2px rgba(0,0,0,.5);
+  }
+  #machine .lever::after {   /* larger invisible hit area */
+    content: ""; position: absolute; left: -12px; right: -12px; top: -16px; bottom: -4px;
+  }
+  #machine .lever:hover { filter: brightness(1.25); }
   #machine .knob:hover { filter: brightness(1.35); }
   #machine .bail {
     position: absolute; left: 10%; right: 10%; top: 19px; height: 4px; border-radius: 2px;
@@ -231,7 +247,12 @@
     letter-spacing: .2em; text-transform: uppercase; white-space: nowrap;
     color: rgba(236,226,210,.55);
   }
-  #hint { bottom: 16px; transition: opacity 1.4s; }
+  #hint { bottom: 16px; opacity: 0; transition: opacity .5s; }
+  #hint.show { opacity: 1; pointer-events: auto; }
+  #hint span { cursor: pointer; transition: color .15s; }
+  #hint span:hover { color: rgba(246,238,224,.95); }
+  #hint i { font-style: normal; opacity: .55; margin-left: .6em; }
+  #hint b { font-weight: inherit; opacity: .4; margin: 0 1.1em; }
   #toast { bottom: 36px; opacity: 0; transition: opacity .3s; color: rgba(236,226,210,.8); }
   #toast.on { opacity: 1; }
   #panel kbd { font: 11px ui-monospace, monospace; background: #3a332c; border-radius: 4px; padding: 1px 5px; }
@@ -346,7 +367,8 @@
   <div id="machine" aria-hidden="true">
     <div class="body"></div>
     <div class="roller"></div>
-    <div class="knob l"></div><div class="knob r"></div>
+    <div class="knob l" title="Sheets"></div><div class="knob r" title="Settings"></div>
+    <div class="lever" title="New sheet"></div>
     <div class="bail"><i></i><i></i></div>
     <div class="kb" id="kb"></div>
   </div>
@@ -355,7 +377,9 @@
   <div id="shade"></div>
   <div id="lamp" title="Lamp"></div>
 
-  <div id="hint">⌘O sheets &nbsp;·&nbsp; ⌘. settings</div>
+  <nav id="hint">
+    <span data-act="sheets">Sheets<i>⌘O</i></span><b>·</b><span data-act="new">New sheet<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span>
+  </nav>
   <div class="overlay" id="cardOv" tabindex="-1"><div id="card" class="paperish"></div></div>
   <div class="overlay" id="sheets" tabindex="-1">
     <div id="sheetRow"></div>
@@ -377,7 +401,7 @@
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DEFAULTS = {
     strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
-    backspace: 'fluid', fixMs: 300, inkMemory: false,
+    backspace: 'fluid', fixMs: 300, fluidHoldMs: 1400, inkMemory: false,
     lamp: true, lampHead: true, warmth: 1.1, shade: .5, spread: 140,
     sound: true, volume: .45,
     fontSize: 20, showCaret: false, motion: !reduceMotion, pasteMs: 1000,
@@ -400,6 +424,7 @@
     ['sec', 'Corrections'],
     ['backspace', 'Backspace', [['fluid', 'Correction fluid'], ['vanish', 'Vanishing ink']]],
     ['fixMs', 'Correction duration', 120, 800, 10, 'ms'],
+    ['fluidHoldMs', 'White-out stays for', 0, 4000, 100, 'ms'],
     ['inkMemory', 'Ink memory (white-out stays faintly)'],
     ['sec', 'Lamp'],
     ['lamp', 'Lighting'],
@@ -420,7 +445,8 @@
   function buildPanel() {
     panel.innerHTML = `<h2>Typist · feel prototype</h2>
       <p class="sub"><kbd>⌥ ⌘ .</kbd> this panel · <kbd>⌘ .</kbd> settings · <kbd>⌘ O</kbd> sheets<br>
-      <kbd>⌥ ⌘ N</kbd> new sheet · <kbd>⌘ ⇧ E</kbd> eraser · <kbd>⌘ ⇧ F</kbd> fullscreen</p>`;
+      <kbd>⌥ ⌘ N</kbd> new sheet · <kbd>⌘ ⇧ E</kbd> eraser · <kbd>⌘ ⇧ F</kbd> fullscreen<br>
+      Left knob: sheets · right knob: settings · lever: new sheet · lamp: light</p>`;
     for (const item of SCHEMA) {
       if (item[0] === 'sec') { panel.insertAdjacentHTML('beforeend', `<div class="sec">${item[1]}</div>`); continue; }
       const [k, label, a, b, step, unit] = item;
@@ -808,16 +834,20 @@
       const ink = ghost(s.text, left, s.top);
       ink.animate([{ opacity: 1 }, { opacity: 1, offset: .98 }, { opacity: 0 }], { duration: cover + 90, fill: 'forwards' })
         .onfinish = () => ink.remove();
-      const wo = ghost(s.text, left, s.top, 'fluid');   // white-out in the shape of the letters
+      // White-out in the shape of the letters: painted on above the text, then moved
+      // below the text layer so new typing in the same spot appears on top of it.
+      const wo = ghost(s.text, left, s.top, 'fluid');
       const keep = S.inkMemory ? .5 : 0;
-      wo.animate([
-        { clipPath: 'inset(0 100% 0 0)', opacity: 1 },
-        { clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .25 },
-        { clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .55 },
-        { clipPath: 'inset(0 0 0 0)', opacity: keep },
-      ], { duration: T + 260, delay: Math.max(0, cover - 20), easing: 'ease-out', fill: 'both' }).onfinish = () => {
-        if (S.inkMemory) { wo.getAnimations().forEach((x) => x.cancel()); wo.style.opacity = keep; memory.appendChild(wo); }
-        else wo.remove();
+      const hold = S.fluidHoldMs, fade = 900;
+      wo.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
+        { duration: 110, delay: Math.max(0, cover - 20), easing: 'ease-out', fill: 'both' }).onfinish = () => {
+        wo.getAnimations().forEach((x) => x.cancel());
+        memory.appendChild(wo);
+        wo.animate([{ opacity: 1 }, { opacity: 1, offset: hold / (hold + fade) }, { opacity: keep }],
+          { duration: hold + fade, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => {
+          if (!keep) return wo.remove();
+          wo.getAnimations().forEach((x) => x.cancel()); wo.style.opacity = keep;
+        };
       };
     }
     guideAfter(T * .7);
@@ -1130,6 +1160,7 @@
       return;
     }
     if (e.target !== ta) return;
+    hideHint();
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') goalLeft = null;
     if (!mod(e)) keyDown(e.code);                       // the matching key on the machine goes down
     if (feeding) { e.preventDefault(); return; }
@@ -1151,6 +1182,39 @@
   machine.addEventListener('mousedown', (e) => { e.preventDefault(); ta.focus(); });  // keep focus in the editor
   machine.querySelector('.knob.l').addEventListener('click', openPicker);   // left knob: the sheets
   machine.querySelector('.knob.r').addEventListener('click', openCard);     // right knob: settings
+  const lever = machine.querySelector('.lever');
+  lever.addEventListener('click', () => {                                     // lever: new sheet
+    if (feeding) return;
+    sfx.ratchet();
+    if (S.motion) lever.animate([{ rotate: '24deg' }, { rotate: '52deg', offset: .45 }, { rotate: '24deg' }],
+      { duration: 460, easing: 'cubic-bezier(.3,.7,.4,1)' });
+    setTimeout(() => openSheet(null), S.motion ? 220 : 0);
+  });
+
+  /* The shortcut row appears when the mouse moves and fades when typing resumes. */
+  const hint = $('#hint');
+  let hintTimer = 0, lastMouse = null;
+  function showHint(ms = 2500) {
+    hint.classList.add('show');
+    clearTimeout(hintTimer); hintTimer = setTimeout(() => hint.classList.remove('show'), ms);
+  }
+  function hideHint() { clearTimeout(hintTimer); hint.classList.remove('show'); }
+  window.addEventListener('mousemove', (e) => {
+    const moved = lastMouse && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) > 4;
+    lastMouse = [e.clientX, e.clientY];
+    if (moved && !document.querySelector('.overlay.open') && !hint.matches(':hover')) showHint();
+  });
+  hint.addEventListener('mouseenter', () => clearTimeout(hintTimer));
+  hint.addEventListener('mouseleave', () => showHint(1200));
+  hint.addEventListener('mousedown', (e) => e.preventDefault());
+  hint.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (!act) return;
+    hideHint();
+    if (act === 'sheets') openPicker();
+    else if (act === 'new') openSheet(null);
+    else if (act === 'settings') openCard();
+  });
 
   /* ---------------- persistence & boot ---------------- */
   let saveTimer = 0;
@@ -1160,7 +1224,7 @@
 
   window.addEventListener('resize', () => apply());
   document.addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('.overlay')) return;
+    if (e.target.closest && e.target.closest('.overlay, #hint')) return;
     if (!panel.contains(e.target) && e.target !== lamp && e.target !== ta) setTimeout(() => ta.focus());
   });
 
@@ -1169,7 +1233,7 @@
   ta.setSelectionRange(ta.value.length, ta.value.length);
   apply();
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => apply());
-  setTimeout(() => { $('#hint').style.opacity = 0; }, 6000);
+  showHint(6000);
 })();
 </script>
 </body>

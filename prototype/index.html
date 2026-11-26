@@ -152,9 +152,18 @@
   #machine .knob.l { left: 4px; } #machine .knob.r { right: 4px; }
   #machine .knob { cursor: pointer; transition: filter .2s; }
   /* Machine visibility setting */
-  body.machine-roller #machine .kb { display: none; }
-  body.machine-paper #machine, body.machine-paper #armLayer { display: none; }
-  body.machine-paper #tguide { width: 14px; height: 2px; clip-path: none; filter: none; background: rgba(38,34,29,.35); }
+  /* Roller only: a slim roller bar with small knobs; nothing below it. */
+  body.machine-roller #machine { bottom: auto; height: 30px; }
+  body.machine-roller #machine .body, body.machine-roller #machine .kb, body.machine-roller #machine .bail { display: none; }
+  body.machine-roller #machine .roller { left: 30px; right: 30px; height: 20px; border-radius: 10px; }
+  body.machine-roller #machine .roller::after { top: 4px; left: 10px; right: 10px; height: 1.5px; }
+  body.machine-roller #machine .knob { top: -3px; width: 26px; height: 26px; border-radius: 7px; }
+  body.machine-roller #machine .knob.l { left: 2px; } body.machine-roller #machine .knob.r { right: 2px; }
+  body.machine-roller #machine .lever { right: 13px; top: -40px; }
+  /* Paper only: no machine; the typebar and guide rise from the bottom edge of the screen. */
+  body.machine-paper #machine { display: none; }
+  body.machine-paper #hint, body.machine-paper #toast { color: rgba(38,34,29,.55); }
+  body.machine-paper #hint span:hover { color: rgba(38,34,29,.9); }
   /* Paper lever (right side): pulling it replaces the sheet. */
   #machine .lever {
     position: absolute; right: 21px; top: -44px; width: 4px; height: 42px; border-radius: 2px;
@@ -509,7 +518,9 @@
     LH = Math.round(FS * 1.6);
     ta.style.lineHeight = LH + 'px';
     // the typing line is fixed on screen; the roller sits right under it
-    TYPE_Y = Math.round(innerHeight * (S.machine === 'full' ? S.typeLine : S.machine === 'roller' ? .7 : .78));
+    TYPE_Y = S.machine === 'full' ? Math.round(innerHeight * S.typeLine)
+      : S.machine === 'roller' ? Math.round(innerHeight * .8)
+      : innerHeight - Math.round(LH * 1.9);   // paper only: the live line sits at the bottom of the screen
     ROLLER_Y = TYPE_Y + LH + 3;
     root.setProperty('--roller-top', ROLLER_Y + 'px');
     ta.style.paddingTop = TYPE_Y + 'px';
@@ -657,6 +668,10 @@
     const bottom = curPage === pages.length - 1 ? 0 : Math.max(0, innerHeight - (PAD + end * LH - y));
     const clip = `inset(${top}px -60px ${bottom}px -60px)`;
     ta.style.clipPath = clip; fx.style.clipPath = clip; memClip.style.clipPath = clip;
+    // The sheet ends where it wraps behind the roller (paper-only mode has no roller).
+    const sheetTop = PAD + (start - 2.2) * LH, full = (PAGE_LINES + 4.4) * LH;
+    const behindRoller = ROLLER_Y + 10 + y - sheetTop;
+    sheet.style.height = (S.machine === 'paper' ? full : Math.max(0, Math.min(full, behindRoller))) + 'px';
   }
   ta.addEventListener('scroll', () => syncLayers());
 
@@ -675,12 +690,13 @@
     const lineChanged = caret.top !== caretPos.top;
     caretPos = caret; caretIdx = idx;
     const p = pageOfLine(lineOfTop(caret.top));
+    let startedTurn = false;
     if (p !== curPage) {
       if (instant || !S.motion || turning) { curPage = p; applyPage(); }
-      else turnPage(p > curPage ? 1 : -1);
+      else { turnPage(p > curPage ? 1 : -1); startedTurn = true; }   // the turn positions the paper itself
     }
     if (!holdGuide) moveGuide(caret.left, instant ? 0 : fast ? Math.min(55, S.glideMs) : S.glideMs);
-    if (!noRoll) {
+    if (!noRoll && !startedTurn) {
       // the live line is always the one sitting on the roller
       if (instant) rollTo(caret.top, 0);
       else if (lineChanged || Math.abs(ta.scrollTop - (caret.top - TYPE_Y)) > 1) rollTo(caret.top, S.rollMs);
@@ -951,23 +967,30 @@
   function applyPage() {
     const [start] = pages[curPage];
     sheet.style.top = (PAD + (start - 2.2) * LH) + 'px';
-    sheet.style.height = ((PAGE_LINES + 4.4) * LH) + 'px';
     sheet.dataset.page = pages.length > 1 ? String(curPage + 1) : '';
     syncLayers();
   }
-  /** The finished page rolls out and the next one feeds in (or the reverse when going back). */
+  /** The finished page lifts away and the next one rises from the roller; going back reverses it.
+      Only the paper and text layers move; the lamp light stays where it is. */
+  const paperLayers = () => [sheetLayer, memClip, ta, fx];
   async function turnPage(dir) {
     turning = true;
     sfx.feed();
-    const out = page.animate([{ translate: '0 0' }, { translate: dir > 0 ? '0 -105vh' : '0 70vh' }],
-      { duration: 360, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' });
-    await out.finished;
+    const outFrames = dir > 0
+      ? [{ translate: '0 0' }, { translate: '0 -100vh' }]
+      : [{ translate: '0 0', opacity: 1 }, { translate: '0 35vh', opacity: 0 }];
+    const outs = paperLayers().map((el) => el.animate(outFrames,
+      { duration: 340, easing: 'cubic-bezier(.55,0,.75,.35)', fill: 'forwards' }));
+    await Promise.all(outs.map((x) => x.finished));
     curPage = pageOfLine(lineOfTop(caretPos.top));
     applyPage(); rollTo(caretPos.top, 0);
-    const back = page.animate([{ translate: dir > 0 ? '0 45vh' : '0 -105vh' }, { translate: '0 0' }],
-      { duration: 480, easing: 'cubic-bezier(.2,.7,.3,1)' });
-    out.cancel();
-    await back.finished;
+    const from = dir < 0 ? { translate: '0 -100vh', opacity: 1 }
+      : S.machine === 'roller' ? { translate: '0 18px', opacity: 0 }   // nothing hides the area below a slim roller
+      : { translate: '0 40vh', opacity: 1 };
+    const ins = paperLayers().map((el) => el.animate([from, { translate: '0 0', opacity: 1 }],
+      { duration: 460, easing: 'cubic-bezier(.2,.7,.3,1)' }));
+    outs.forEach((x) => x.cancel());
+    await Promise.all(ins.map((x) => x.finished));
     turning = false;
     updateCaret({ instant: true });
   }

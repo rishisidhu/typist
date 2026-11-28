@@ -345,7 +345,7 @@
   body.embed #hint .embed-only { display: inline; }
   /* Type size: a slim vertical bar on the left edge, shown with the shortcut row. */
   #sizer {
-    position: fixed; z-index: 6; left: 22px; top: 50%; translate: 0 -50%;
+    position: fixed; z-index: 6; left: 14px; top: 50%; translate: 0 -50%;
     display: flex; flex-direction: column; align-items: center; gap: 10px;
     font: 500 10.5px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
     color: rgba(236,226,210,.55); opacity: 0; pointer-events: none; transition: opacity .5s;
@@ -353,7 +353,7 @@
   }
   #sizer.show, #sizer.drag { opacity: 1; pointer-events: auto; }
   #sizer .big { font-size: 15px; } #sizer .small { font-size: 9px; }
-  #sizer .track { position: relative; width: 18px; height: 150px; cursor: pointer; }
+  #sizer .track { position: relative; width: 34px; height: 150px; cursor: ns-resize; touch-action: none; }
   #sizer .track::before {
     content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; translate: -50% 0;
     background: currentColor; opacity: .6;
@@ -1490,19 +1490,21 @@
     const v = Math.round(hi - t * (hi - FS_MIN));
     if (v !== S.fontSize) { S.fontSize = v; apply(); }
   }
+  // The drag is tracked on the whole window, so it keeps working when the pointer drifts off the
+  // narrow track (pointer capture is not reliable in every embedding browser).
   sizerTrack.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    sizerTrack.setPointerCapture(e.pointerId);
     sizer.classList.add('drag'); clearTimeout(hintTimer);
     sizeFromPointer(e);
   });
-  sizerTrack.addEventListener('pointermove', (e) => { if (sizer.classList.contains('drag')) sizeFromPointer(e); });
+  window.addEventListener('pointermove', (e) => { if (sizer.classList.contains('drag')) sizeFromPointer(e); });
   const endSize = () => {
     if (!sizer.classList.contains('drag')) return;
     sizer.classList.remove('drag'); saveSettings(); showHint(1200); ta.focus();
   };
-  sizerTrack.addEventListener('pointerup', endSize);
-  sizerTrack.addEventListener('pointercancel', endSize);
+  window.addEventListener('pointerup', endSize);
+  window.addEventListener('pointercancel', endSize);
+  window.addEventListener('blur', endSize);
   sizer.addEventListener('mousedown', (e) => e.preventDefault());
   sizer.addEventListener('mouseenter', () => clearTimeout(hintTimer));
   sizer.addEventListener('mouseleave', () => { if (!sizer.classList.contains('drag')) showHint(1200); });

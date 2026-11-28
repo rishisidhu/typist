@@ -199,8 +199,11 @@ check('Saved markdown uses the page-break div', (await ev(() => localStorage.get
 for (const m of ['roller', 'paper', 'full']) {
   await ev((m) => { const s = JSON.parse(localStorage.getItem('typist.settings.v4')); s.machine = m; localStorage.setItem('typist.settings.v4', JSON.stringify(s)); }, m);
   await p.reload({ waitUntil: 'networkidle0' }); await wait(400);
+  // Count typebar animations as they start, so a busy machine cannot miss the short tap.
+  await ev(() => { const bar = document.querySelector('#typebar'); window.__taps = 0;
+    const animate = bar.animate.bind(bar); bar.animate = (...a) => { window.__taps++; return animate(...a); }; });
   await p.keyboard.type('m'); await wait(60);
-  const st = await ev(() => ({ cls: document.body.className, bar: document.querySelector('#typebar').getAnimations().length,
+  const st = await ev(() => ({ cls: document.body.className, bar: window.__taps,
     rollerBottom: document.querySelector('#machine .roller').getBoundingClientRect().bottom }));
   if (m === 'roller') check('Roller only: bar sits on the bottom edge', Math.abs(st.rollerBottom - 800) < 1, `bottom ${st.rollerBottom}`);
   check(`Machine mode "${m}" applies and typebar taps`, (m === 'full' ? !/machine-/.test(st.cls) : st.cls.includes('machine-' + m)) && st.bar > 0);

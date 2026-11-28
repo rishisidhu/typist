@@ -18,7 +18,8 @@
     --cone: 1;          /* main cone opacity */
     --hot: .5;          /* extra hot-spot under the lamp */
     --shade: .5;        /* room darkness outside the cone */
-    --spread: 140;      /* cone width in vw */
+    --spread: 140;      /* cone width in beam units */
+    --bu: 1vw;          /* beam unit: 1vw, or wider when the page fills more of a narrow window */
     --pool-y: 60vh;     /* set from JS: centre of the typing line */
     --fs: 20px;         /* type size */
     --roller-top: 70vh; /* set from JS: just under the typing line */
@@ -53,11 +54,11 @@
     position: absolute; top: 0; left: 50%; transform: translateX(-50%);
     mix-blend-mode: screen; transition: opacity .35s;
   }
-  #cone-wrap { width: calc(var(--spread) * 1vw); height: 110vh; filter: blur(30px); opacity: calc(var(--cone) * .55); }
+  #cone-wrap { width: calc(var(--spread) * 1 * var(--bu)); height: 110vh; filter: blur(30px); opacity: calc(var(--cone) * .55); }
   /* Pool of light on the typing line (focus lamp). */
   #pool {
     position: absolute; left: 50%; top: var(--pool-y); translate: -50% -50%;
-    width: min(calc(var(--spread) * .95vw), 1600px); height: 62vh;
+    width: min(calc(var(--spread) * .95 * var(--bu)), 1600px); height: 62vh;
     mix-blend-mode: screen; opacity: var(--cone); transition: opacity .5s;
     background: radial-gradient(ellipse 48% 48% at 50% 50%,
       rgba(255,238,204,1) 0%, rgba(255,226,182,.75) 32%, rgba(255,210,156,.32) 62%, rgba(255,200,140,0) 100%);
@@ -69,7 +70,7 @@
       rgba(255,232,186,1) 0%, rgba(255,214,150,.85) 30%, rgba(255,192,118,.4) 60%, rgba(255,180,100,0) 88%);
   }
   #hot {
-    width: calc(var(--spread) * .55vw); height: 75vh; filter: blur(40px); opacity: calc(var(--hot) * .6);
+    width: calc(var(--spread) * .55 * var(--bu)); height: 75vh; filter: blur(40px); opacity: calc(var(--hot) * .6);
     background: radial-gradient(ellipse 50% 100% at 50% 0%, rgba(255,244,220,1) 0%, rgba(255,226,170,.6) 45%, rgba(255,210,150,0) 100%);
   }
 
@@ -252,12 +253,12 @@
     background: rgba(14,9,4,var(--shade));
     /* Darkness everywhere except under the lamp and in the pool of light on the typing line. */
     -webkit-mask-image:
-      radial-gradient(calc(var(--spread) * .34vw) 100vh at 50% -4vh, transparent 22%, #000 100%),
-      radial-gradient(calc(var(--spread) * .42vw) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
+      radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100vh at 50% -4vh, transparent 22%, #000 100%),
+      radial-gradient(calc(var(--spread) * .42 * var(--bu)) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
     -webkit-mask-composite: source-in;
     mask-image:
-      radial-gradient(calc(var(--spread) * .34vw) 100vh at 50% -4vh, transparent 22%, #000 100%),
-      radial-gradient(calc(var(--spread) * .42vw) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
+      radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100vh at 50% -4vh, transparent 22%, #000 100%),
+      radial-gradient(calc(var(--spread) * .42 * var(--bu)) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
     mask-composite: intersect;
     transition: background .4s;
   }
@@ -605,6 +606,10 @@
     FS = Math.min(S.fontSize, fitFs(.94));
     if (S.machine === 'paper') FS = Math.max(FS, Math.min(30, fitFs(.86)));
     root.setProperty('--fs', FS + 'px');
+    // The beam is sized for a page that fills about 60% of the window width. In a narrower
+    // window (such as an Obsidian pane) it widens with the page so the edges stay lit.
+    const pageW = COLS_WITH_MARGINS * FS * CH_RATIO;
+    root.setProperty('--bu', S.machine === 'paper' ? '1vw' : Math.max(innerWidth / 100, pageW / 60).toFixed(2) + 'px');
     LH = Math.round(FS * 1.6);
     ta.style.lineHeight = LH + 'px';
     // the typing line is fixed on screen; the roller sits right under it

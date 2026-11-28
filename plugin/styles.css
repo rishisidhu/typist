@@ -11,3 +11,6 @@
   border: 0;
   background: #3f3831;
 }
+
+/* The status bar would cover the roller and lever. */
+body.typist-active .status-bar { display: none; }

@@ -108,6 +108,13 @@ module.exports = class TypistPlugin extends Plugin {
       },
     });
 
+    // Obsidian's status bar floats over the bottom of the view, so hide it while Typist is active.
+    const syncStatusBar = () => document.body.toggleClass('typist-active',
+      !!this.app.workspace.getActiveViewOfType(TypistView));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', syncStatusBar));
+    this.registerEvent(this.app.workspace.on('layout-change', syncStatusBar));
+    this.app.workspace.onLayoutReady(syncStatusBar);
+
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!file || file.extension !== 'md') return;
       menu.addItem((item) => item
@@ -115,6 +122,10 @@ module.exports = class TypistPlugin extends Plugin {
         .setIcon(ICON)
         .onClick(() => this.openFile(file)));
     }));
+  }
+
+  onunload() {
+    document.body.removeClass('typist-active');
   }
 
   openActiveFile() {

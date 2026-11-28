@@ -343,6 +343,29 @@
   #hint b { font-weight: inherit; opacity: .4; margin: 0 1.1em; }
   #hint .embed-only { display: none; }
   body.embed #hint .embed-only { display: inline; }
+  /* Type size: a slim vertical bar on the left edge, shown with the shortcut row. */
+  #sizer {
+    position: fixed; z-index: 6; left: 22px; top: 50%; translate: 0 -50%;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    font: 500 10.5px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
+    color: rgba(236,226,210,.55); opacity: 0; pointer-events: none; transition: opacity .5s;
+    user-select: none; -webkit-user-select: none;
+  }
+  #sizer.show, #sizer.drag { opacity: 1; pointer-events: auto; }
+  #sizer .big { font-size: 15px; } #sizer .small { font-size: 9px; }
+  #sizer .track { position: relative; width: 18px; height: 150px; cursor: pointer; }
+  #sizer .track::before {
+    content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; translate: -50% 0;
+    background: currentColor; opacity: .6;
+  }
+  #sizer .knob {
+    position: absolute; left: 50%; width: 10px; height: 10px; border-radius: 50%; translate: -50% -50%;
+    background: radial-gradient(circle at 35% 30%, #f4f1ec, #a7a199 70%, #6f6a63);
+    box-shadow: 0 1px 2px rgba(0,0,0,.45);
+  }
+  #sizer .val { min-width: 2ch; text-align: center; letter-spacing: .05em; opacity: 0; transition: opacity .2s; }
+  #sizer:hover .val, #sizer.drag .val { opacity: 1; }
+  body.machine-paper #sizer { color: rgba(38,34,29,.55); }
   #toast { bottom: 36px; opacity: 0; transition: opacity .3s; color: rgba(236,226,210,.8); }
   #toast.on { opacity: 1; }
   #panel kbd { font: 11px ui-monospace, monospace; background: #3a332c; border-radius: 4px; padding: 1px 5px; }
@@ -469,6 +492,7 @@
   <nav id="hint">
     <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span><b class="embed-only">·</b><span class="embed-only" data-act="exit">Editor<i>esc</i></span>
   </nav>
+  <div id="sizer" title="Type size"><span class="big">A</span><div class="track"><div class="knob"></div></div><span class="small">a</span><span class="val"></span></div>
   <div class="overlay" id="cardOv" tabindex="-1"><div id="card" class="paperish"></div></div>
   <div class="overlay" id="sheets" tabindex="-1">
     <div id="sheetRow"></div>
@@ -594,6 +618,10 @@
   /* ---------------- geometry ---------------- */
   let LH = 32, CW = 12, PAD = 0, TYPE_Y = 0, ROLLER_Y = 0, FS = 20;
   const COLS_WITH_MARGINS = 74, CH_RATIO = .6;   // monospace advance width / font size
+  const FS_MIN = 14, FS_MAX = 30;
+  /** Largest type size at which the page still fits the window. */
+  const maxFs = () => Math.min(FS_MAX,
+    Math.floor((innerWidth * (S.machine === 'paper' ? .86 : .94)) / (COLS_WITH_MARGINS * CH_RATIO)));
   function apply() {
     const root = document.documentElement.style;
     root.setProperty('--cone', Math.min(1, S.warmth));
@@ -601,10 +629,7 @@
     root.setProperty('--shade', S.shade);
     root.setProperty('--spread', S.spread);
     // The page is always 62 columns wide; the type size shrinks if the window is too narrow.
-    // In paper-only mode the page grows to fill most of the width.
-    const fitFs = (frac) => Math.floor((innerWidth * frac) / (COLS_WITH_MARGINS * CH_RATIO));
-    FS = Math.min(S.fontSize, fitFs(.94));
-    if (S.machine === 'paper') FS = Math.max(FS, Math.min(30, fitFs(.86)));
+    FS = Math.max(FS_MIN, Math.min(S.fontSize, maxFs()));
     root.setProperty('--fs', FS + 'px');
     // The beam is sized for a page that fills about 60% of the window width. In a narrower
     // window (such as an Obsidian pane) it widens with the page so the edges stay lit.
@@ -637,6 +662,7 @@
     cl.toggle('lamp-wide', S.lampShape === 'wide');
     cl.toggle('machine-roller', S.machine === 'roller');
     cl.toggle('machine-paper', S.machine === 'paper');
+    renderSizer();
     if (master) master.gain.value = S.volume;
     syncMirror();
     layoutSheet();
@@ -1218,8 +1244,6 @@
       set: (v) => { if (v === 'off') S.lamp = false; else { S.lamp = true; Object.assign(S, PRESETS[v]); } } },
     { label: 'Sound', get: () => (!S.sound ? 'off' : S.volume < .4 ? 'soft' : 'full'), choices: [['off', 'Off'], ['soft', 'Soft'], ['full', 'Full']],
       set: (v) => { S.sound = v !== 'off'; if (v === 'soft') S.volume = .28; if (v === 'full') S.volume = .6; } },
-    { label: 'Type', get: () => (S.fontSize <= 17 ? 's' : S.fontSize >= 23 ? 'l' : 'm'), choices: [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']],
-      set: (v) => { S.fontSize = { s: 17, m: 20, l: 24 }[v]; } },
     { label: 'White-out', get: () => (S.inkMemory ? 'keep' : 'fade'), choices: [['fade', 'Fades'], ['keep', 'Stays faintly']],
       set: (v) => { S.inkMemory = v === 'keep'; } },
     { label: 'Machine', get: () => S.machine, choices: [['full', 'Full'], ['roller', 'Roller only'], ['paper', 'Paper only']],
@@ -1439,16 +1463,49 @@
   /* The shortcut row appears when the mouse moves and fades when typing resumes. */
   const hint = $('#hint');
   let hintTimer = 0, lastMouse = null;
+  const sizer = $('#sizer');
   function showHint(ms = 2500) {
-    hint.classList.add('show');
-    clearTimeout(hintTimer); hintTimer = setTimeout(() => hint.classList.remove('show'), ms);
+    hint.classList.add('show'); sizer.classList.add('show');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => { hint.classList.remove('show'); sizer.classList.remove('show'); }, ms);
   }
-  function hideHint() { clearTimeout(hintTimer); hint.classList.remove('show'); }
+  function hideHint() { clearTimeout(hintTimer); hint.classList.remove('show'); sizer.classList.remove('show'); }
   window.addEventListener('mousemove', (e) => {
     const moved = lastMouse && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) > 4;
     lastMouse = [e.clientX, e.clientY];
-    if (moved && !document.querySelector('.overlay.open') && !hint.matches(':hover')) showHint();
+    if (moved && !document.querySelector('.overlay.open') && !hint.matches(':hover') && !sizer.matches(':hover')) showHint();
   });
+
+  /* Type size bar: top is largest. Dragging previews live; the size is saved on release. */
+  const sizerTrack = sizer.querySelector('.track');
+  // Declared as a function so apply() can call it before this section has run.
+  function renderSizer() {
+    const hi = Math.max(FS_MIN + 1, maxFs());
+    document.querySelector('#sizer .knob').style.top = ((hi - FS) / (hi - FS_MIN)) * 100 + '%';
+    document.querySelector('#sizer .val').textContent = FS;
+  }
+  function sizeFromPointer(e) {
+    const r = sizerTrack.getBoundingClientRect(), hi = Math.max(FS_MIN + 1, maxFs());
+    const t = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    const v = Math.round(hi - t * (hi - FS_MIN));
+    if (v !== S.fontSize) { S.fontSize = v; apply(); }
+  }
+  sizerTrack.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sizerTrack.setPointerCapture(e.pointerId);
+    sizer.classList.add('drag'); clearTimeout(hintTimer);
+    sizeFromPointer(e);
+  });
+  sizerTrack.addEventListener('pointermove', (e) => { if (sizer.classList.contains('drag')) sizeFromPointer(e); });
+  const endSize = () => {
+    if (!sizer.classList.contains('drag')) return;
+    sizer.classList.remove('drag'); saveSettings(); showHint(1200); ta.focus();
+  };
+  sizerTrack.addEventListener('pointerup', endSize);
+  sizerTrack.addEventListener('pointercancel', endSize);
+  sizer.addEventListener('mousedown', (e) => e.preventDefault());
+  sizer.addEventListener('mouseenter', () => clearTimeout(hintTimer));
+  sizer.addEventListener('mouseleave', () => { if (!sizer.classList.contains('drag')) showHint(1200); });
   hint.addEventListener('mouseenter', () => clearTimeout(hintTimer));
   hint.addEventListener('mouseleave', () => showHint(1200));
   hint.addEventListener('mousedown', (e) => e.preventDefault());
@@ -1470,7 +1527,7 @@
 
   window.addEventListener('resize', () => apply());
   document.addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('.overlay, #hint')) return;
+    if (e.target.closest && e.target.closest('.overlay, #hint, #sizer')) return;
     if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== ta) setTimeout(() => ta.focus());
   });
 

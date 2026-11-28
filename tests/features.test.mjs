@@ -146,6 +146,21 @@ await p.keyboard.type('x'); await wait(100);
 check('Shortcut bar hides when typing', !(await ev(() => document.querySelector('#hint').classList.contains('show'))));
 await p.keyboard.press('Backspace'); await wait(500);
 
+// 13b type size bar
+await p.mouse.move(300, 300); await p.mouse.move(340, 330); await wait(300);
+const track = await ev(() => { const r = document.querySelector('#sizer .track').getBoundingClientRect(); return [r.x + r.width / 2, r.y, r.height]; });
+const fs0 = await ev(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'));
+const knob0 = await ev(() => parseFloat(document.querySelector('#sizer .knob').style.top) / 100);
+await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
+await p.mouse.move(track[0], track[1] + track[2] * .95, { steps: 4 }); await p.mouse.up(); await wait(300);
+const fs1 = await ev(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'));
+check('Size bar drag changes type size and keeps focus', fs1 !== fs0 && parseInt(fs1) < parseInt(fs0)
+  && (await ev(() => document.activeElement === document.querySelector('#ta'))), `${fs0} -> ${fs1}`);
+check('Size bar saves the size', (await ev(() => JSON.parse(localStorage.getItem('typist.settings.v4')).fontSize)) === parseInt(fs1));
+await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
+await p.mouse.move(track[0], track[1] + track[2] * knob0, { steps: 4 }); await p.mouse.up(); await wait(300);
+check('Size bar returns to the starting size', (await ev(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'))) === fs0);
+
 // 14 lamp + cord
 const lamp = await ev(() => { const r = document.querySelector('#lamp').getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; });
 await p.mouse.click(lamp[0], lamp[1]); await wait(200);

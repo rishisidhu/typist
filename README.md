@@ -21,7 +21,7 @@ Open `prototype/index.html` in a Chromium-based browser (Chrome, Edge, Arc). No 
 
 The left roller knob opens the pages, the right knob opens settings, the lever starts a new page,
 and the lamp switches the light. Scrolling turns the roller: it moves the cursor line by line and
-the paper follows. Moving the mouse shows a shortcut bar; typing hides it.
+the paper follows. Moving the mouse shows a shortcut bar and, on the left edge, a type size bar; typing hides both.
 
 ## Documents and pages
 

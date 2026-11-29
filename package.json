@@ -3,11 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/features.test.mjs",
     "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run typecheck && npm run build && node --test tests/document.test.mjs && node tests/features.test.mjs && node tests/pane.test.mjs",
     "install:obsidian": "node scripts/install-obsidian.mjs"
   },
   "devDependencies": {
-    "puppeteer-core": "^23.0.0"
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.14.4",
+    "puppeteer-core": "^23.0.0",
+    "typescript": "^7.0.2"
   }
 }

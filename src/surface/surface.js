@@ -1,527 +1,47 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Typist prototype</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Courier+Prime&display=swap" rel="stylesheet">
-<style>
-  :root {
-    --room: #3f3831;
-    --paper: #f1ece2;
-    --ink: #26221d;
-    --ink-strong: #0d0b09;
-    --fluid: #fde6d6;   /* correction fluid: a soft peach so it reads against bright paper */
-    --magic: #c9a24a;
-    --cone: 1;          /* main cone opacity */
-    --hot: .5;          /* extra hot-spot under the lamp */
-    --shade: .5;        /* room darkness outside the cone */
-    --spread: 140;      /* cone width in beam units */
-    --bu: 1vw;          /* beam unit: 1vw, or wider when the page fills more of a narrow window */
-    --pool-y: 60vh;     /* set from JS: centre of the typing line */
-    --fs: 20px;         /* type size */
-    --roller-top: 70vh; /* set from JS: just under the typing line */
-    --font: "Courier Prime", "Courier New", Courier, monospace;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--room); }
+/*
+ * The typing surface: paper, machine, lamp and sound, mounted into any element.
+ *
+ * The host supplies the note and settings and is told about changes:
+ *   markdown         initial note, or null until load() is called
+ *   settings         saved settings (merged over the defaults)
+ *   embedded         true inside Obsidian: Esc returns to the editor
+ *   save(markdown)   the note changed (debounced)
+ *   saveSettings(s)  settings changed
+ *   exit()           the writer asked to leave Typist
+ */
+import css from './surface.css';
+import markup from './markup.html';
+import { parseNote, serializeNote, EMPTY_META } from '../document.ts';
 
-  /* ---------- the sheet of paper ---------- */
-  #page {
-    position: fixed; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
-    width: 74ch; z-index: 1;   /* 62 columns plus 6ch margins: A4 at 10 characters per inch */
-    font-family: var(--font); font-size: var(--fs);
-  }
-  #under { position: absolute; inset: 0; pointer-events: none; }
-  #sheetLayer, #memory, #content { position: absolute; left: 0; top: 0; width: 100%; will-change: transform; }
-  #sheet {
-    position: absolute; left: 0; right: 0; top: 0; height: 200vh;
-    background-color: var(--paper);
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42  0 0 0 0 .37  0 0 0 0 .3  0 0 0 .10 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-    box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 -2px 3px rgba(0,0,0,.10), 0 14px 50px rgba(0,0,0,.45);
-    border-radius: 1px;
-  }
-  #sheet::after {   /* page number in the top margin */
-    content: attr(data-page); position: absolute; top: calc(var(--sheet-extra, 0px) + 1.2em); right: var(--side, 6ch);
-    font-size: .8em; color: rgba(38,34,29,.38);
-  }
-  #memClip { position: absolute; inset: 0; }
-  /* Lamp light is composited above the paper and below the text. */
-  #lightIn { position: absolute; top: 0; height: 100vh; left: calc(50% - 50vw); width: 100vw; overflow: hidden; }
-  #cone-wrap, #hot {
-    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-    mix-blend-mode: screen; transition: opacity .35s;
-  }
-  #cone-wrap { width: calc(var(--spread) * 1 * var(--bu)); height: 110vh; filter: blur(30px); opacity: calc(var(--cone) * .55); }
-  /* Pool of light on the typing line (focus lamp). */
-  #pool {
-    position: absolute; left: 50%; top: var(--pool-y); translate: -50% -50%;
-    width: min(calc(var(--spread) * .95 * var(--bu)), 1600px); height: 62vh;
-    mix-blend-mode: screen; opacity: var(--cone); transition: opacity .5s;
-    background: radial-gradient(ellipse 48% 48% at 50% 50%,
-      rgba(255,238,204,1) 0%, rgba(255,226,182,.75) 32%, rgba(255,210,156,.32) 62%, rgba(255,200,140,0) 100%);
-  }
-  #cone {
-    position: absolute; inset: 0;
-    clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
-    background: radial-gradient(ellipse 72% 105% at 50% 0%,
-      rgba(255,232,186,1) 0%, rgba(255,214,150,.85) 30%, rgba(255,192,118,.4) 60%, rgba(255,180,100,0) 88%);
-  }
-  #hot {
-    width: calc(var(--spread) * .55 * var(--bu)); height: 75vh; filter: blur(40px); opacity: calc(var(--hot) * .6);
-    background: radial-gradient(ellipse 50% 100% at 50% 0%, rgba(255,244,220,1) 0%, rgba(255,226,170,.6) 45%, rgba(255,210,150,0) 100%);
-  }
+export const DEFAULTS = {
+  strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
+  backspace: 'fluid', fixMs: 300, fluidHoldMs: 750, inkMemory: false,
+  lamp: true, lampHead: true, lampShape: 'spot', warmth: 1.1, shade: .5, spread: 140,
+  sound: true, volume: .45,
+  fontSize: 20, showCaret: false, motion: true, pasteMs: 1000, machine: 'full',
+};
 
-  #ta {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    margin: 0; border: 0; outline: 0; resize: none; background: transparent;
-    padding: 70vh 6ch 100vh 6ch;   /* top/bottom set from JS */
-    font-family: var(--font); font-size: var(--fs); color: var(--ink);
-    text-shadow: 0 0 .5px rgba(38,34,29,.65);
-    white-space: pre-wrap; overflow-wrap: break-word; overflow-y: hidden;   /* only the roller moves the paper */
-    caret-color: transparent; scrollbar-width: none;
-  }
-  #ta::-webkit-scrollbar { display: none; }
-  #ta::selection { background: rgba(176,138,62,.28); }
-  body.show-caret #ta { caret-color: rgba(38,34,29,.55); }
-  #fx { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+/**
+ * @param {{ mount: HTMLElement, shadow?: boolean, host?: object }} options
+ * `shadow` isolates the surface's styles in a shadow root (used inside Obsidian).
+ */
+export function createSurface({ mount, shadow = false, host = {} }) {
+  const doc = mount.ownerDocument, win = doc.defaultView;
+  const rootNode = shadow ? mount.attachShadow({ mode: 'open' }) : mount;
+  const styleEl = doc.createElement('style'); styleEl.textContent = css;
+  const el = doc.createElement('div'); el.className = 'typist';
+  el.innerHTML = markup;   // static markup bundled with the plugin; note text is only ever set as text
+  rootNode.append(styleEl, el);
+  const $ = (s) => el.querySelector(s);
+  const activeEl = () => (shadow ? rootNode.activeElement : doc.activeElement);
+  const W = () => el.clientWidth, H = () => el.clientHeight;
+  // Listeners on the window or document are tracked so destroy() can remove them.
+  const cleanups = [];
+  const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); cleanups.push(() => target.removeEventListener(type, fn, opts)); };
 
-  .ghost {
-    position: absolute; white-space: pre; font-family: var(--font); color: var(--ink);
-    text-shadow: 0 0 .5px rgba(38,34,29,.65);
-  }
-  .ghost.stamp { color: var(--ink-strong); transform-origin: 50% 70%; }
-  /* Correction fluid in the shape of the letters: a soft peach tint, no outline. */
-  .ghost.fluid {
-    color: var(--fluid); -webkit-text-stroke: 2.6px var(--fluid); paint-order: stroke fill;
-    text-shadow: none;
-  }
-  .spark {
-    position: absolute; width: 3px; height: 3px; border-radius: 50%;
-    background: var(--magic); box-shadow: 0 0 6px 1px rgba(201,162,74,.7);
-  }
-
-  /* ---------- typebar: short, flicks up from inside the machine ---------- */
-  #armLayer { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
-  /* Typebar: steel bar with a bevelled slug, lit from above. */
-  #typebar {
-    position: absolute; width: 2px; transform-origin: 50% 100%; opacity: 0;
-    background: linear-gradient(90deg, #5d5852 0%, #d8d3ca 42%, #f3f0ea 50%, #9a948a 68%, #4e4a45 100%);
-    border-radius: 1px;
-    box-shadow: 1.5px 1px 2px rgba(0,0,0,.22);
-  }
-  #typebar::before {      /* the type slug */
-    content: ""; position: absolute; left: -4px; top: -1px; width: 10px; height: 11px;
-    border-radius: 1.5px 1.5px 2.5px 2.5px;
-    background: linear-gradient(180deg, #f2efe8 0%, #c9c3b8 30%, #8f897f 72%, #6a655e 100%);
-    box-shadow:
-      inset 0 .5px 0 rgba(255,255,255,.85),
-      inset 0 -.5px 0 rgba(0,0,0,.35),
-      0 1px 1.5px rgba(0,0,0,.28),
-      0 2px 5px rgba(0,0,0,.12);
-  }
-  #typebar.white::before {  /* correction-fluid applicator */
-    background: var(--fluid); border: 1px solid rgba(0,0,0,.18);
-    border-radius: 50% 50% 45% 45% / 55% 55% 45% 45%;
-  }
-
-  /* ---------- the machine: roller, bail, type guide, body ---------- */
-  #machine {
-    position: fixed; left: 50%; transform: translateX(-50%); z-index: 3;
-    top: var(--roller-top); bottom: 0; width: min(calc(78ch + 190px), 100vw);
-    font-size: var(--fs);
-  }
-  /* Machine body: noise texture over a vertical gradient, 1px top highlight. */
-  #machine .body {
-    position: absolute; left: 0; right: 0; top: 30px; bottom: -20px;
-    border-radius: 22px 22px 0 0;
-    background:
-      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .95  0 0 0 0 .9  0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>"),
-      linear-gradient(to bottom, #2c2926 0%, #211f1c 28%, #181715 100%);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 -6px 24px rgba(0,0,0,.35);
-  }
-  #machine .body::after {   /* ambient occlusion: where the roller meets the body */
-    content: ""; position: absolute; left: 4%; right: 4%; top: 0; height: 34px;
-    background: radial-gradient(ellipse 50% 100% at 50% 0%, rgba(0,0,0,.45), transparent 70%);
-  }
-  #machine .roller {
-    position: absolute; left: 44px; right: 44px; top: 0; height: 46px; border-radius: 23px / 23px;
-    background: linear-gradient(to bottom, #4d4843 0%, #2a2724 16%, #141312 52%, #070707 100%);
-    box-shadow: 0 -4px 8px rgba(0,0,0,.22), 0 8px 12px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14);
-  }
-  #machine .roller::after {   /* specular streak on the rubber */
-    content: ""; position: absolute; left: 14px; right: 14px; top: 8px; height: 2px; border-radius: 2px;
-    background: rgba(255,255,255,.10);
-  }
-  #machine .knob {
-    position: absolute; top: -5px; width: 38px; height: 56px; border-radius: 11px;
-    background: repeating-linear-gradient(to bottom, #2f2b27 0 3px, #191715 3px 6px);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.05), 0 6px 10px rgba(0,0,0,.45);
-  }
-  #machine .knob.l { left: 4px; } #machine .knob.r { right: 4px; }
-  #machine .knob { cursor: pointer; transition: filter .2s; }
-  /* Machine visibility setting */
-  /* Roller only: a slim roller bar with small knobs; nothing below it. */
-  body.machine-roller #machine { bottom: auto; height: 30px; }
-  body.machine-roller #machine .body, body.machine-roller #machine .kb, body.machine-roller #machine .bail { display: none; }
-  body.machine-roller #machine .roller { left: 30px; right: 30px; height: 20px; border-radius: 10px; }
-  body.machine-roller #machine .roller::after { top: 4px; left: 10px; right: 10px; height: 1.5px; }
-  body.machine-roller #machine .knob { top: -3px; width: 26px; height: 26px; border-radius: 7px; }
-  body.machine-roller #machine .knob.l { left: 2px; } body.machine-roller #machine .knob.r { right: 2px; }
-  body.machine-roller #machine .lever { right: 13px; top: -40px; }
-  /* Paper only: no machine; the typebar and guide rise from the bottom edge of the screen. */
-  body.machine-paper #machine { display: none; }
-  body.machine-paper #page { width: 100vw; }
-  body.machine-paper #sheet { box-shadow: none; border-radius: 0; }
-  body.machine-paper #hint, body.machine-paper #toast { color: rgba(38,34,29,.55); }
-  /* Roller only: the bar is the bottom edge, so hints sit on the bar itself. */
-  body.machine-roller #hint, body.machine-roller #toast { bottom: 5px; }
-  body.machine-paper #hint span:hover { color: rgba(38,34,29,.9); }
-  /* Paper lever (right side): pulling it replaces the sheet. */
-  #machine .lever {
-    position: absolute; right: 21px; top: -44px; width: 4px; height: 42px; border-radius: 2px;
-    transform-origin: 50% 100%; rotate: 24deg; cursor: pointer;
-    background: linear-gradient(90deg, #5d5852 0%, #d8d3ca 42%, #f3f0ea 50%, #9a948a 68%, #4e4a45 100%);
-    box-shadow: 1.5px 1px 2px rgba(0,0,0,.35); transition: filter .2s;
-  }
-  #machine .lever::before {
-    content: ""; position: absolute; left: -5px; top: -10px; width: 14px; height: 14px; border-radius: 50%;
-    background: radial-gradient(circle at 40% 35%, #4d4843 0%, #1b1917 60%, #0c0b0a 100%);
-    box-shadow: 0 1px 2px rgba(0,0,0,.5);
-  }
-  #machine .lever::after {   /* larger invisible hit area */
-    content: ""; position: absolute; left: -12px; right: -12px; top: -16px; bottom: -4px;
-  }
-  #machine .lever:hover { filter: brightness(1.25); }
-  #machine .knob:hover { filter: brightness(1.35); }
-  #machine .bail {
-    position: absolute; left: 10%; right: 10%; top: 19px; height: 4px; border-radius: 2px;
-    background: linear-gradient(#f6f3ec, #a29b90 55%, #6c665e);
-    box-shadow: 0 1px 2px rgba(0,0,0,.5);
-  }
-  #machine .bail i {
-    position: absolute; top: -3px; width: 26px; height: 10px; border-radius: 5px;
-    background: linear-gradient(#3b3733, #141312); box-shadow: 0 1px 2px rgba(0,0,0,.5);
-  }
-  #machine .bail i:first-child { left: 22%; } #machine .bail i:last-child { right: 22%; }
-
-  /* Keyboard: flat round keys, one hairline rim, small labels.
-     A pressed key moves down 1.5px and its shadow shrinks. */
-  #machine .kb {
-    --k: clamp(20px, 3.2vh, 32px);
-    position: absolute; left: 50%; top: 78px; translate: -50% 0;
-    display: flex; flex-direction: column; align-items: center; gap: calc(var(--k) * .36);
-  }
-  #machine .kb .row { display: flex; gap: calc(var(--k) * .44); }
-  #machine .key {
-    position: relative; width: var(--k); height: var(--k); border-radius: 50%;
-    display: grid; place-items: center;
-    font: 500 calc(var(--k) * .34)/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
-    letter-spacing: .02em; color: #736a5f;
-    background: radial-gradient(circle at 50% 28%, #f3eee5 0%, #e6dfd2 62%, #d9d1c3 100%);
-    box-shadow:
-      0 0 0 1.5px #0d0c0b,                 /* hairline rim */
-      0 1.5px 0 1.5px #090807,             /* the edge you see because the key stands up */
-      0 4px 7px rgba(0,0,0,.42);           /* soft cast shadow, lamp above */
-    transition: transform 45ms ease-out, box-shadow 45ms ease-out, background 45ms;
-  }
-  #machine .key.wide { width: calc(var(--k) * 1.6); border-radius: calc(var(--k) / 2); font-size: calc(var(--k) * .3); }
-  #machine .key.space { width: calc(var(--k) * 7); height: calc(var(--k) * .4); border-radius: calc(var(--k) / 4); }
-  #machine .key.down {
-    transform: translateY(1.5px);
-    background: radial-gradient(circle at 50% 28%, #e8e2d6 0%, #dad2c4 62%, #cec5b5 100%);
-    box-shadow: 0 0 0 1.5px #0d0c0b, 0 0 0 1.5px #090807, 0 1px 2px rgba(0,0,0,.45);
-  }
-
-  /* the type guide: always visible, marks where the next letter lands */
-  #tguide {   /* same satin steel as the typebar; a fine centre line marks the strike point */
-    position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none;
-    width: 34px; height: 11px;
-    background:
-      linear-gradient(90deg, transparent calc(50% - .5px), rgba(40,36,32,.55) calc(50% - .5px), rgba(40,36,32,.55) calc(50% + .5px), transparent calc(50% + .5px)) 0 6px / 100% 5px no-repeat,
-      linear-gradient(180deg, #f2efe8 0%, #c9c3b8 35%, #8f897f 75%, #6a655e 100%);
-    clip-path: polygon(0 0, 38% 0, 50% 50%, 62% 0, 100% 0, 93% 100%, 7% 100%);
-    filter: drop-shadow(0 1px 1px rgba(0,0,0,.35));
-    transition-property: transform; transition-timing-function: cubic-bezier(.25,.8,.3,1);
-  }
-
-  /* ---------- lamp ---------- */
-  #shade {
-    position: fixed; inset: 0; pointer-events: none; z-index: 4;
-    background: rgba(14,9,4,var(--shade));
-    /* Darkness everywhere except under the lamp and in the pool of light on the typing line. */
-    -webkit-mask-image:
-      radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100vh at 50% -4vh, transparent 22%, #000 100%),
-      radial-gradient(calc(var(--spread) * .42 * var(--bu)) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
-    -webkit-mask-composite: source-in;
-    mask-image:
-      radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100vh at 50% -4vh, transparent 22%, #000 100%),
-      radial-gradient(calc(var(--spread) * .42 * var(--bu)) 48vh at 50% var(--pool-y), transparent 30%, #000 100%);
-    mask-composite: intersect;
-    transition: background .4s;
-  }
-  /* Spot vs wide: the wide lamp is a long tube that lights the page evenly. */
-  body { --lamp-half: 43px; }
-  body.lamp-wide { --lamp-half: min(40vw, 620px); }
-  #shadeWide {
-    position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
-    background: rgba(14,9,4,calc(var(--shade) * .7));
-    -webkit-mask-image: radial-gradient(160vw 190vh at 50% 0, transparent 52%, #000 100%);
-            mask-image: radial-gradient(160vw 190vh at 50% 0, transparent 52%, #000 100%);
-    transition: opacity .5s;
-  }
-  #shade { transition: background .4s, opacity .5s; }
-  body.lamp-wide #shade { opacity: 0; }
-  body.lamp-wide #shadeWide { opacity: 1; }
-  /* Even light: a single broad wash that fades to nothing before the element's edges. */
-  #tube {
-    position: absolute; top: -10vh; left: 50%; transform: translateX(-50%);
-    width: 150vw; height: 170vh; opacity: 0;
-    mix-blend-mode: screen; transition: opacity .5s;
-    background: radial-gradient(ellipse 46% 92% at 50% 0%,
-      rgba(255,240,214,1) 0%, rgba(255,233,196,.9) 30%, rgba(255,224,180,.72) 58%, rgba(255,214,164,.35) 80%, rgba(255,205,150,0) 100%);
-  }
-  body.lamp-wide #tube { opacity: calc(var(--cone) * .9); }
-  body.lamp-wide #cone-wrap, body.lamp-wide #hot, body.lamp-wide #pool { opacity: 0; }
-  #lamp {
-    position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 5;
-    width: calc(var(--lamp-half) * 2); height: 17px; cursor: pointer;
-    background: linear-gradient(#2c2824, #131110);
-    border-radius: 0 0 44px 44px / 0 0 15px 15px;
-    box-shadow: 0 2px 7px rgba(0,0,0,.4);
-    transition: width .5s cubic-bezier(.3,.7,.3,1), height .5s, border-radius .5s;
-  }
-  body.lamp-wide #lamp { height: 12px; border-radius: 0 0 8px 8px; }
-  /* Pull cord beside the lamp: switches between spot and wide. */
-  #cord {
-    position: fixed; top: 0; left: calc(50% + var(--lamp-half) + 10px); z-index: 5;
-    width: 16px; height: 52px; cursor: pointer;
-    transition: left .5s cubic-bezier(.3,.7,.3,1);
-  }
-  #cord::before {
-    content: ""; position: absolute; left: 7.5px; top: 0; width: 1px; height: 40px;
-    background: linear-gradient(#4a453f, #a8a196);
-  }
-  #cord::after {
-    content: ""; position: absolute; left: 4px; top: 38px; width: 8px; height: 10px;
-    border-radius: 3px 3px 4px 4px;
-    background: radial-gradient(circle at 40% 35%, #f2eee6 0%, #b8b1a5 60%, #7d776d 100%);
-    box-shadow: 0 1px 2px rgba(0,0,0,.45);
-  }
-  #cord:hover::after { filter: brightness(1.12); }
-  #lamp::after {
-    content: ""; position: absolute; left: 13px; right: 13px; bottom: -1px; height: 3px; border-radius: 3px;
-    background: #fff1d0; box-shadow: 0 0 16px 6px rgba(255,220,155,.95), 0 4px 34px 10px rgba(255,210,140,.5);
-    transition: opacity .25s;
-  }
-  body.lamp-unlit #cone-wrap, body.lamp-unlit #hot, body.lamp-unlit #tube, body.lamp-unlit #pool { opacity: 0; }
-  body.lamp-unlit #lamp::after { opacity: .08; }
-  /* With the lamp off the whole room dims evenly; only ambient light remains. */
-  #lampOff {
-    position: fixed; inset: 0; z-index: 4; pointer-events: none;
-    background: rgba(10,7,4,.58); opacity: 0; transition: opacity .35s ease;
-  }
-  body.lamp-unlit #lampOff { opacity: 1; }
-  body.no-lamp #lightIn, body.no-lamp #shade, body.no-lamp #shadeWide, body.no-lamp #lamp, body.no-lamp #cord, body.no-lamp #lampOff { display: none; }
-  body.no-lamp-head #lamp, body.no-lamp-head #cord { opacity: 0; pointer-events: none; }
-
-  /* ---------- hint, toast + tuning panel (prototype only) ---------- */
-  /* Hints and notices: plain letterspaced text over the machine body. */
-  #hint, #toast {
-    position: fixed; z-index: 6; pointer-events: none; left: 50%; translate: -50% 0;
-    font: 500 10.5px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
-    letter-spacing: .2em; text-transform: uppercase; white-space: nowrap;
-    color: rgba(236,226,210,.55);
-  }
-  #hint { bottom: 16px; opacity: 0; transition: opacity .5s; }
-  #hint.show { opacity: 1; pointer-events: auto; }
-  #hint span { cursor: pointer; transition: color .15s; }
-  #hint span:hover { color: rgba(246,238,224,.95); }
-  #hint i { font-style: normal; opacity: .55; margin-left: .6em; }
-  #hint b { font-weight: inherit; opacity: .4; margin: 0 1.1em; }
-  #hint .embed-only { display: none; }
-  body.embed #hint .embed-only { display: inline; }
-  /* Type size: a slim vertical bar on the left edge, shown with the shortcut row. */
-  #sizer {
-    /* Centred in the space above the roller, on a small capsule so it reads over paper or room. */
-    position: fixed; z-index: 6; left: 12px; top: calc(var(--roller-top, 100vh) / 2); translate: 0 -50%;
-    display: flex; flex-direction: column; align-items: center; gap: 9px;
-    padding: 12px 2px 10px; border-radius: 20px;
-    background: rgba(24,20,16,.5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-    font: 500 10.5px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
-    color: rgba(236,226,210,.7); opacity: 0; pointer-events: none; transition: opacity .5s;
-    user-select: none; -webkit-user-select: none;
-  }
-  #sizer.show, #sizer.drag { opacity: 1; pointer-events: auto; }
-  #sizer .big { font-size: 15px; } #sizer .small { font-size: 9px; }
-  #sizer .track { position: relative; width: 34px; height: 150px; cursor: ns-resize; touch-action: none; }
-  #sizer .track::before {
-    content: ""; position: absolute; left: 50%; top: var(--limit, 0%); bottom: 0; width: 1px; translate: -50% 0;
-    background: currentColor; opacity: .6;
-  }
-  /* Sizes the window is too narrow for: a faint dotted line the knob cannot enter. */
-  #sizer .track::after {
-    content: ""; position: absolute; left: 50%; top: 0; height: var(--limit, 0%); width: 1px; translate: -50% 0;
-    background: repeating-linear-gradient(currentColor 0 2px, transparent 2px 5px); opacity: .35;
-  }
-  #sizer .knob {
-    position: absolute; left: 50%; width: 10px; height: 10px; border-radius: 50%; translate: -50% -50%;
-    background: radial-gradient(circle at 35% 30%, #f4f1ec, #a7a199 70%, #6f6a63);
-    box-shadow: 0 1px 2px rgba(0,0,0,.45);
-  }
-  #sizer .val { position: absolute; left: calc(100% + 8px); top: 50%; translate: 0 -50%; letter-spacing: .05em;
-    padding: 4px 6px; border-radius: 6px; background: rgba(24,20,16,.5); opacity: 0; transition: opacity .2s; }
-  #sizer:hover .val, #sizer.drag .val { opacity: 1; }
-  #toast { bottom: 36px; opacity: 0; transition: opacity .3s; color: rgba(236,226,210,.8); }
-  #toast.on { opacity: 1; }
-  #panel kbd { font: 11px ui-monospace, monospace; background: #3a332c; border-radius: 4px; padding: 1px 5px; }
-
-  /* ---------- overlays: settings card + sheet stack ---------- */
-  .overlay {
-    position: fixed; inset: 0; z-index: 8; display: grid; place-items: center;
-    background: rgba(10,8,6,.5); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
-    opacity: 0; pointer-events: none; transition: opacity .22s ease; outline: none;
-  }
-  .overlay.open { opacity: 1; pointer-events: auto; }
-  .paperish {
-    background-color: var(--paper);
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42  0 0 0 0 .37  0 0 0 0 .3  0 0 0 .10 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  }
-  .foot {
-    font: 500 10px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
-    letter-spacing: .18em; text-transform: uppercase;
-  }
-
-  /* Settings card */
-  #card {
-    width: min(480px, 92vw); padding: 34px 40px 28px; border-radius: 2px;
-    font-family: var(--font); color: var(--ink);
-    box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 24px 60px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.3);
-    transform: translateY(16px) rotate(-.5deg); transition: transform .3s cubic-bezier(.2,.8,.3,1);
-  }
-  .overlay.open #card { transform: translateY(0) rotate(-.5deg); }
-  #card h3 {
-    margin: 0 0 22px; padding-bottom: 12px; border-bottom: 1px solid rgba(38,34,29,.14);
-    font: 400 12px/1 var(--font); letter-spacing: .34em; text-transform: uppercase; color: rgba(38,34,29,.5);
-  }
-  #card .opt { display: grid; grid-template-columns: 7.5em 1fr; align-items: baseline; padding: 8px 0; font-size: 15px; position: relative; }
-  #card .opt .lbl { color: rgba(38,34,29,.45); }
-  #card .opt.sel::before { content: "›"; position: absolute; left: -18px; color: var(--ink); }
-  #card .choice { cursor: pointer; color: rgba(38,34,29,.3); margin-right: 1.15em; transition: color .15s; white-space: nowrap; }
-  #card .choice:hover { color: rgba(38,34,29,.7); }
-  #card .choice.on { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
-  #card .foot { margin-top: 22px; color: rgba(38,34,29,.38); }
-
-  /* Sheet picker */
-  #sheets { grid-template-rows: 1fr auto; }
-  #sheetRow {
-    display: flex; gap: 30px; align-items: center; align-self: center;
-    max-width: 100vw; overflow-x: auto; padding: 50px max(40px, calc(50vw - 100px));
-    scrollbar-width: none;
-  }
-  #sheetRow::-webkit-scrollbar { display: none; }
-  .sheet-card {
-    flex: none; position: relative; width: 180px; height: 254px; padding: 22px 18px; border-radius: 1px;
-    box-shadow: 0 12px 32px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.3);
-    cursor: pointer; color: var(--ink);
-    transition: transform .22s cubic-bezier(.2,.8,.3,1), box-shadow .22s, filter .22s;
-    filter: brightness(.8);
-  }
-  /* thumbnail: the page at true proportions, 62 columns by 40 lines */
-  .sheet-card .pv { font: 3.85px/1.35 var(--font); white-space: pre-wrap; overflow-wrap: break-word; height: 210px; overflow: hidden; }
-  .sheet-card .meta {
-    position: absolute; left: 0; right: 0; bottom: -24px; text-align: center; color: rgba(236,226,210,.6) !important;
-    font: 500 8.5px/1.3 ui-sans-serif, -apple-system, sans-serif; letter-spacing: .14em; text-transform: uppercase;
-    color: rgba(38,34,29,.42);
-  }
-  .sheet-card.sel { transform: translateY(-12px); filter: none; box-shadow: 0 22px 44px rgba(0,0,0,.55), 0 2px 4px rgba(0,0,0,.3); }
-  .sheet-card.new {
-    display: grid; place-items: center; background: transparent;
-    box-shadow: inset 0 0 0 1px rgba(241,236,226,.35); color: rgba(241,236,226,.75);
-    font: 400 12px/1 var(--font); letter-spacing: .3em; text-transform: uppercase;
-  }
-  .sheet-card.new.sel { box-shadow: inset 0 0 0 1px rgba(241,236,226,.8); }
-  #sheets > .foot { padding-bottom: 26px; color: rgba(236,226,210,.55); }
-  #panel {
-    position: fixed; top: 16px; right: 16px; z-index: 7; width: 300px; max-height: calc(100vh - 32px);
-    overflow-y: auto; padding: 14px 16px 16px; border-radius: 12px;
-    background: rgba(24,21,18,.94); color: #eee6d8; backdrop-filter: blur(8px);
-    font: 12.5px/1.35 ui-sans-serif, system-ui, -apple-system, sans-serif;
-    box-shadow: 0 10px 40px rgba(0,0,0,.45); display: none;
-  }
-  #panel.open { display: block; }
-  #panel h2 { margin: 0 0 2px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: #d9b878; }
-  #panel .sub { margin: 0 0 12px; color: #a69a88; font-size: 11.5px; line-height: 1.7; }
-  #panel .sec { margin: 14px 0 6px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #8d8270; }
-  #panel label.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin: 7px 0; }
-  #panel input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #d9b878; }
-  #panel .val { color: #a69a88; font-variant-numeric: tabular-nums; }
-  #panel select { background: #332d27; color: #eee6d8; border: 1px solid #4a423a; border-radius: 6px; padding: 3px 6px; }
-  #panel input[type=checkbox] { accent-color: #d9b878; }
-  #panel .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-  #panel button {
-    background: #332d27; color: #eee6d8; border: 1px solid #4a423a; border-radius: 6px;
-    padding: 5px 9px; font: inherit; cursor: pointer;
-  }
-  #panel button:hover { background: #40382f; }
-</style>
-</head>
-<body>
-  <div id="page">
-    <div id="under">
-      <div id="sheetLayer"><div id="sheet"></div></div>
-      <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div><div id="pool"></div><div id="tube"></div></div>
-      <div id="memClip"><div id="memory"></div></div>
-    </div>
-    <textarea id="ta" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Page"></textarea>
-    <div id="fx"><div id="content"></div></div>
-  </div>
-
-  <div id="armLayer"><div id="typebar"></div></div>
-
-  <div id="machine" aria-hidden="true">
-    <div class="body"></div>
-    <div class="roller"></div>
-    <div class="knob l" title="Pages"></div><div class="knob r" title="Settings"></div>
-    <div class="lever" title="New page"></div>
-    <div class="bail"><i></i><i></i></div>
-    <div class="kb" id="kb"></div>
-  </div>
-  <div id="tguide"></div>
-
-  <div id="shade"></div>
-  <div id="shadeWide"></div>
-  <div id="lampOff"></div>
-  <div id="lamp" title="Lamp"></div>
-  <div id="cord" title="Focus / even light"></div>
-
-  <nav id="hint">
-    <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span><b class="embed-only">·</b><span class="embed-only" data-act="exit">Editor<i>esc</i></span>
-  </nav>
-  <div id="sizer" title="Type size"><span class="big">A</span><div class="track"><div class="knob"></div></div><span class="small">a</span><span class="val"></span></div>
-  <div class="overlay" id="cardOv" tabindex="-1"><div id="card" class="paperish"></div></div>
-  <div class="overlay" id="sheets" tabindex="-1">
-    <div id="sheetRow"></div>
-    <div class="foot">← → choose &nbsp;·&nbsp; return open &nbsp;·&nbsp; esc back</div>
-  </div>
-  <div id="toast"></div>
-  <div id="panel" role="dialog" aria-label="Tuning"></div>
-
-<script>
-(() => {
-  'use strict';
-  const $ = (s) => document.querySelector(s);
-  // Storage can be unavailable (private windows, blocked site data); the page keeps working without it.
-  const store = {
-    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch { /* not persisted */ } },
-  };
-  // Inside the Obsidian plugin the note and settings come from the host and are saved through it.
-  const EMBED = !!window.TYPIST_EMBED;
-  let hostLoaded = !EMBED;
-  const toHost = (msg) => { if (EMBED) window.parent.postMessage(msg, '*'); };
+  const EMBED = !!host.embedded;
+  let hostLoaded = host.markdown != null;
+  let noteMeta = EMPTY_META;
   const ta = $('#ta'), page = $('#page'), content = $('#content'), memory = $('#memory');
   const sheetLayer = $('#sheetLayer'), sheet = $('#sheet'), fx = $('#fx'), memClip = $('#memClip');
   const paperClipLayers = [ta, fx, memClip];
@@ -529,26 +49,15 @@
   const toastEl = $('#toast');
 
   /* ---------------- settings ---------------- */
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const DEFAULTS = {
-    strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
-    backspace: 'fluid', fixMs: 300, fluidHoldMs: 750, inkMemory: false,
-    lamp: true, lampHead: true, lampShape: 'spot', warmth: 1.1, shade: .5, spread: 140,
-    sound: true, volume: .45,
-    fontSize: 20, showCaret: false, motion: !reduceMotion, pasteMs: 1000, machine: 'full',
-  };
+  const reduceMotion = win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const defaults = { ...DEFAULTS, motion: !reduceMotion };
   const PRESETS = {
     day:   { warmth: .8,  shade: .12, spread: 170 },
     dusk:  { warmth: 1.1, shade: .5,  spread: 140 },
     night: { warmth: 1.4, shade: .82, spread: 110 },
   };
-  const saved = JSON.parse(store.get('typist.settings.v4') || '{}');
-  if (saved.fluidHoldMs === 1400) delete saved.fluidHoldMs;   // previous default; the shorter hold applies
-  let S = { ...DEFAULTS, ...saved };
-  const saveSettings = () => {
-    if (EMBED) toHost({ type: 'typist:settings', settings: S });
-    else store.set('typist.settings.v4', JSON.stringify(S));
-  };
+  let S = { ...defaults, ...(host.settings || {}) };
+  const saveSettings = () => host.saveSettings?.({ ...S });
 
   const SCHEMA = [
     ['sec', 'Typebar & carriage'],
@@ -581,19 +90,19 @@
   ];
 
   function buildPanel() {
-    panel.innerHTML = `<h2>Typist · feel prototype</h2>
+    panel.innerHTML = `<h2>Typist · fine-tuning</h2>
       <p class="sub"><kbd>⌥ ⌘ .</kbd> this panel · <kbd>⌘ .</kbd> settings · <kbd>⌘ O</kbd> pages<br>
       <kbd>⌥ ⌘ N</kbd> new page · <kbd>⌘ ⇧ E</kbd> eraser · <kbd>⌘ ⇧ F</kbd> fullscreen<br>
       Left knob: pages · right knob: settings · lever: new page · lamp: light</p>`;
     for (const item of SCHEMA) {
       if (item[0] === 'sec') { panel.insertAdjacentHTML('beforeend', `<div class="sec">${item[1]}</div>`); continue; }
       const [k, label, a, b, step, unit] = item;
-      const row = document.createElement('label'); row.className = 'row';
+      const row = doc.createElement('label'); row.className = 'row';
       if (Array.isArray(a)) {
         row.innerHTML = `<span>${label}</span><select>${a.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
         const sel = row.querySelector('select'); sel.value = S[k];
         sel.onchange = () => { S[k] = sel.value; commit(); };
-      } else if (typeof DEFAULTS[k] === 'boolean') {
+      } else if (typeof defaults[k] === 'boolean') {
         row.innerHTML = `<span>${label}</span><input type="checkbox">`;
         const cb = row.querySelector('input'); cb.checked = S[k];
         cb.onchange = () => { S[k] = cb.checked; commit(); };
@@ -606,11 +115,11 @@
       }
       panel.appendChild(row);
     }
-    const btns = document.createElement('div'); btns.className = 'btns';
-    const btn = (t, fn) => { const x = document.createElement('button'); x.textContent = t; x.onclick = fn; btns.appendChild(x); };
+    const btns = doc.createElement('div'); btns.className = 'btns';
+    const btn = (t, fn) => { const x = doc.createElement('button'); x.textContent = t; x.onclick = fn; btns.appendChild(x); };
     btn('Day', () => preset('day')); btn('Dusk', () => preset('dusk')); btn('Night', () => preset('night'));
     btn('Clear ink memory', () => { memory.innerHTML = ''; ta.focus(); });
-    btn('Reset settings', () => { S = { ...DEFAULTS }; commit(); buildPanel(); });
+    btn('Reset settings', () => { S = { ...defaults }; commit(); buildPanel(); });
     btn('New page', () => { panel.classList.remove('open'); ta.focus(); newPage(); });
     panel.appendChild(btns);
   }
@@ -626,44 +135,45 @@
   /* ---------------- geometry ---------------- */
   let LH = 32, CW = 12, PAD = 0, TYPE_Y = 0, ROLLER_Y = 0, FS = 20;
   const COLS_WITH_MARGINS = 74, CH_RATIO = .6;   // monospace advance width / font size
-  const FS_MIN = 14, FS_MAX = 30;
+  const FS_MIN = 14, FS_MAX = 30, FS_FLOOR = 8;
   /** Largest type size at which the page still fits the window. */
   const maxFs = () => Math.min(FS_MAX,
-    Math.floor((innerWidth * (S.machine === 'paper' ? .97 : .94)) / (COLS_WITH_MARGINS * CH_RATIO)));
+    Math.floor((W() * (S.machine === 'paper' ? .97 : .94)) / (COLS_WITH_MARGINS * CH_RATIO)));
   function apply() {
-    const root = document.documentElement.style;
+    const root = el.style;
     root.setProperty('--cone', Math.min(1, S.warmth));
     root.setProperty('--hot', Math.max(0, Math.min(1, (S.warmth - .4) / 1.2)));
     root.setProperty('--shade', S.shade);
     root.setProperty('--spread', S.spread);
-    // The page is always 62 columns wide; the type size shrinks if the window is too narrow.
-    FS = Math.max(FS_MIN, Math.min(S.fontSize, maxFs()));
+    // The page is always 62 columns wide; the type size shrinks if the window is too narrow,
+    // below the smallest size the size bar offers if need be (a narrow split pane).
+    FS = Math.max(FS_FLOOR, Math.min(S.fontSize, maxFs()));
     root.setProperty('--fs', FS + 'px');
     // The beam is sized for a page that fills about 60% of the window width. In a narrower
     // window (such as an Obsidian pane) it widens with the page so the edges stay lit.
     const pageW = COLS_WITH_MARGINS * FS * CH_RATIO;
-    root.setProperty('--bu', S.machine === 'paper' ? '1vw' : Math.max(innerWidth / 100, pageW / 60).toFixed(2) + 'px');
+    root.setProperty('--bu', S.machine === 'paper' ? '1cqw' : Math.max(W() / 100, pageW / 60).toFixed(2) + 'px');
     LH = Math.round(FS * 1.6);
     ta.style.lineHeight = LH + 'px';
     // the typing line is fixed on screen; the roller sits right under it
-    TYPE_Y = S.machine === 'full' ? Math.round(innerHeight * S.typeLine)
-      : S.machine === 'roller' ? innerHeight - 20 - 3 - LH   // the 20px roller touches the bottom edge
-      : innerHeight - Math.round(LH * 1.9);   // paper only: the live line sits at the bottom of the screen
+    TYPE_Y = S.machine === 'full' ? Math.round(H() * S.typeLine)
+      : S.machine === 'roller' ? H() - 20 - 3 - LH   // the 20px roller touches the bottom edge
+      : H() - Math.round(LH * 1.9);   // paper only: the live line sits at the bottom of the screen
     ROLLER_Y = TYPE_Y + LH + 3;
     root.setProperty('--roller-top', ROLLER_Y + 'px');
     root.setProperty('--pool-y', Math.round(TYPE_Y + LH * .5) + 'px');
     ta.style.paddingTop = TYPE_Y + 'px';
     // Paper only: the sheet spans the whole screen and the 62-column text block is centred on it.
     if (S.machine === 'paper') {
-      const side = Math.max(FS * CH_RATIO * 6, (innerWidth - 62 * FS * CH_RATIO) / 2);
+      const side = Math.max(FS * CH_RATIO * 6, (W() - 62 * FS * CH_RATIO) / 2);
       ta.style.paddingLeft = ta.style.paddingRight = side + 'px';
       sheet.style.setProperty('--side', side + 'px');
     } else {
       ta.style.paddingLeft = ta.style.paddingRight = '';
       sheet.style.removeProperty('--side');
     }
-    ta.style.paddingBottom = innerHeight + 'px';
-    const cl = document.body.classList;
+    ta.style.paddingBottom = H() + 'px';
+    const cl = el.classList;
     cl.toggle('show-caret', S.showCaret);
     cl.toggle('no-lamp', !S.lamp);
     cl.toggle('no-lamp-head', !S.lampHead);
@@ -679,8 +189,8 @@
   function layoutSheet() { paginate(); applyPage(); }
 
   /* ---------------- text measurement (mirror div) ---------------- */
-  const mirror = document.createElement('div');
-  document.body.appendChild(mirror);
+  const mirror = doc.createElement('div');
+  el.appendChild(mirror);
   const COPY = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
     'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize',
     'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'textTransform'];
@@ -694,7 +204,7 @@
       boxSizing: 'border-box', width: ta.clientWidth + 'px',
     });
     mirror.textContent = '';
-    const s = document.createElement('span'); s.textContent = 'MMMMMMMMMM'; mirror.appendChild(s);
+    const s = doc.createElement('span'); s.textContent = 'MMMMMMMMMM'; mirror.appendChild(s);
     CW = s.offsetWidth / 10;
     PAD = parseFloat(cs.paddingTop) || 0;
     PADX = parseFloat(cs.paddingRight) || 0;
@@ -704,13 +214,13 @@
   /** Lay out `text` exactly like the textarea and return boxes for chars [a, b) plus the caret at b. */
   function measure(text, a, b) {
     mirror.textContent = '';
-    mirror.appendChild(document.createTextNode(text.slice(0, a)));
+    mirror.appendChild(doc.createTextNode(text.slice(0, a)));
     const spans = [];
     for (let i = a; i < b; i++) {
-      const s = document.createElement('span'); s.textContent = text[i]; mirror.appendChild(s); spans.push(s);
+      const s = doc.createElement('span'); s.textContent = text[i]; mirror.appendChild(s); spans.push(s);
     }
-    const mk = document.createElement('span'); mk.textContent = '​'; mirror.appendChild(mk);
-    mirror.appendChild(document.createTextNode(text.slice(b)));
+    const mk = doc.createElement('span'); mk.textContent = '​'; mirror.appendChild(mk);
+    mirror.appendChild(doc.createTextNode(text.slice(b)));
     return {
       chars: spans.map((s, k) => ({ ch: text[a + k], left: s.offsetLeft, top: lineTop(s.offsetTop), width: s.offsetWidth || CW })),
       caret: { left: mk.offsetLeft, top: lineTop(mk.offsetTop) },
@@ -724,7 +234,7 @@
   function audio() {
     if (!S.sound) return null;
     if (!ac) {
-      ac = new (window.AudioContext || window.webkitAudioContext)();
+      ac = new (win.AudioContext || win.webkitAudioContext)();
       master = ac.createGain(); master.gain.value = S.volume; master.connect(ac.destination);
       const n = ac.sampleRate; noiseBuf = ac.createBuffer(1, n, ac.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
@@ -815,14 +325,14 @@
     // The sheet ends where it wraps behind the roller (paper-only mode has no roller).
     const sheetTop = PAD + (start - 2.2) * LH, full = (PAGE_LINES + 4.4) * LH;
     const behindRoller = ROLLER_Y + 10 + y - sheetTop;
-    sheet.style.height = (S.machine === 'paper' ? full + 4000 + innerHeight : Math.max(0, Math.min(full, behindRoller))) + 'px';
+    sheet.style.height = (S.machine === 'paper' ? full + 4000 + H() : Math.max(0, Math.min(full, behindRoller))) + 'px';
   }
   ta.addEventListener('scroll', () => syncLayers());
 
   /* ---------------- type guide + caret ---------------- */
   let caretIdx = -1, caretPos = { left: 0, top: 0 };
   const caretIndex = () => (ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd);
-  const pageLeft = () => page.getBoundingClientRect().left;
+  const pageLeft = () => page.getBoundingClientRect().left - el.getBoundingClientRect().left;
   function moveGuide(left, ms) {
     tguide.style.transitionDuration = ms + 'ms';
     tguide.style.transform = `translate(${pageLeft() + left + CW / 2 - tguide.offsetWidth / 2}px, ${ROLLER_Y - 4}px)`;
@@ -877,8 +387,8 @@
     updateCaret({});
   }
   let wheelQuietUntil = 0;
-  window.addEventListener('wheel', (e) => {
-    if (panel.contains(e.target) || document.querySelector('.overlay.open')) return;
+  el.addEventListener('wheel', (e) => {
+    if (panel.contains(e.target) || el.querySelector('.overlay.open')) return;
     e.preventDefault();
     // Ignore scrolling during a page turn and for a fixed moment after it (trackpad momentum).
     // The window is never extended by further events, so continued scrolling resumes on its own.
@@ -915,9 +425,9 @@
   (function buildKeyboard() {
     const kb = $('#kb');
     for (const row of KB_ROWS) {
-      const r = document.createElement('div'); r.className = 'row';
+      const r = doc.createElement('div'); r.className = 'row';
       for (const [code, label, cls] of row) {
-        const k = document.createElement('div'); k.className = 'key' + (cls ? ' ' + cls : '');
+        const k = doc.createElement('div'); k.className = 'key' + (cls ? ' ' + cls : '');
         k.textContent = label; keyEls[code] = k; r.appendChild(k);
       }
       kb.appendChild(r);
@@ -947,7 +457,7 @@
   }
 
   function ghost(text, left, top, cls = '', parent = content) {
-    const g = document.createElement('span');
+    const g = doc.createElement('span');
     g.className = 'ghost ' + cls; g.textContent = text;
     Object.assign(g.style, { left: left + 'px', top: top + 'px', height: LH + 'px', lineHeight: LH + 'px', fontSize: FS + 'px' });
     parent.appendChild(g);
@@ -956,9 +466,9 @@
 
   /** A single straight tap: the type slug pops up from behind the roller onto char box c and drops back. */
   function flick(c, duration, white = false) {
-    const r = page.getBoundingClientRect();
-    const cx = r.left + c.left + c.width / 2;
-    const hitTop = r.top + c.top - ta.scrollTop + LH * .5 - 7;  // slug centred on the letter at impact
+    const r = page.getBoundingClientRect(), box = el.getBoundingClientRect();
+    const cx = r.left - box.left + c.left + c.width / 2;
+    const hitTop = r.top - box.top + c.top - ta.scrollTop + LH * .5 - 7;  // slug centred on the letter at impact
     const len = ROLLER_Y + 40 - hitTop;                          // bar foot stays hidden in the machine
     const travel = Math.min(LH * S.tapDepth, ROLLER_Y - hitTop + 8);  // at rest the slug is just behind the roller
     bar.getAnimations().forEach((a) => a.cancel());   // a new key always wins: no backlog
@@ -1068,7 +578,7 @@
         { opacity: 0, filter: 'blur(4px)', transform: 'translateY(-11px) scale(1.18)', color: '#c9a24a' },
       ], { duration: T, delay, easing: 'ease-out', fill: 'both' }).onfinish = () => g.remove();
       for (let k = 0; k < 2 && sparks < 40; k++, sparks++) {
-        const d = document.createElement('div'); d.className = 'spark';
+        const d = doc.createElement('div'); d.className = 'spark';
         d.style.left = (it.left + Math.random() * it.width) + 'px';
         d.style.top = (it.top + LH * (.3 + Math.random() * .4)) + 'px';
         content.appendChild(d);
@@ -1088,25 +598,11 @@
      Explicit page breaks are stored as the page-break div used by Obsidian's PDF export;
      inside the editor they are a form feed character (U+000C), which renders with no width. */
   const PAGE_LINES = 40;
-  const BREAK_MD = '<div style="page-break-after: always; break-after: page;"></div>';
-  const BREAK_RE = /^[ \t]*<div\b[^>]*(?:page-break-after\s*:\s*always|break-after\s*:\s*page)[^>]*>\s*<\/div>[ \t]*$/gim;
-  const fromMarkdown = (md) => md.replace(BREAK_RE, '\f');
-  const toMarkdown = (t) => t.replace(/\f/g, BREAK_MD);
-  function loadDoc() {
-    const md = store.get('typist.doc');
-    if (md != null) return fromMarkdown(md);
-    // Earlier prototype versions kept separate sheets; join them as pages of one document.
-    const old = JSON.parse(store.get('typist.sheets') || 'null');
-    if (old && old.length) {
-      return old.sort((x, y) => x.updated - y.updated).map((x) => x.text).filter((t) => t.trim()).join('\n\f\n');
-    }
-    return store.get('typist.text') || '';
-  }
+  const getMarkdown = () => (hostLoaded ? serializeNote(ta.value, noteMeta) : null);
   function saveNow() {
     clearTimeout(saveTimer);
     if (!hostLoaded) return;   // never overwrite a note before it has been received
-    if (EMBED) toHost({ type: 'typist:change', markdown: toMarkdown(ta.value) });
-    else store.set('typist.doc', toMarkdown(ta.value));
+    host.save?.(getMarkdown());
   }
 
   let pages = [[0, 1]], curPage = 0, turning = false;
@@ -1146,16 +642,16 @@
     sfx.feed();
     const fade = S.machine === 'roller';   // only the slim roller leaves the area below the paper uncovered
     const outFrames = dir > 0
-      ? [{ translate: '0 0' }, { translate: '0 -100vh' }]
-      : [{ translate: '0 0', opacity: 1 }, { translate: '0 40vh', opacity: fade ? 0 : 1 }];
+      ? [{ translate: '0 0' }, { translate: '0 -100cqh' }]
+      : [{ translate: '0 0', opacity: 1 }, { translate: '0 40cqh', opacity: fade ? 0 : 1 }];
     const outs = paperLayers().map((el) => el.animate(outFrames,
       { duration: 340, easing: 'cubic-bezier(.55,0,.75,.35)', fill: 'forwards' }));
     await Promise.all(outs.map((x) => x.finished));
     curPage = pageOfLine(lineOfTop(caretPos.top));
     applyPage(); rollTo(caretPos.top, 0);
-    const from = dir < 0 ? { translate: '0 -100vh', opacity: 1 }
+    const from = dir < 0 ? { translate: '0 -100cqh', opacity: 1 }
       : S.machine === 'roller' ? { translate: '0 18px', opacity: 0 }   // nothing hides the area below a slim roller
-      : { translate: '0 40vh', opacity: 1 };
+      : { translate: '0 40cqh', opacity: 1 };
     const ins = paperLayers().map((el) => el.animate([from, { translate: '0 0', opacity: 1 }],
       { duration: 460, easing: 'cubic-bezier(.2,.7,.3,1)' }));
     outs.forEach((x) => x.cancel());
@@ -1163,7 +659,7 @@
     turning = false;
     wheelQuietUntil = performance.now() + 300;
     updateCaret({ instant: true });
-    if (!document.querySelector('.overlay.open')) ta.focus({ preventScroll: true });
+    if (!el.querySelector('.overlay.open')) ta.focus({ preventScroll: true });
   }
   /** Insert an explicit page break at the cursor. */
   function newPage() {
@@ -1204,12 +700,12 @@
   function renderPicker() {
     sheetRow.innerHTML = '';
     pickItems.forEach((pg, i) => {
-      const c = document.createElement('div');
+      const c = doc.createElement('div');
       c.className = 'sheet-card' + (pg ? ' paperish' : ' new') + (i === pick ? ' sel' : '');
       if (!pg) c.textContent = 'New page';
       else {
-        const pv = document.createElement('div'); pv.className = 'pv'; pv.textContent = pg.text;
-        const meta = document.createElement('div'); meta.className = 'meta';
+        const pv = doc.createElement('div'); pv.className = 'pv'; pv.textContent = pg.text;
+        const meta = doc.createElement('div'); meta.className = 'meta';
         meta.textContent = `Page ${i + 1} · ${words(pg.text)} words${i === curPage ? ' · here' : ''}`;
         c.append(pv, meta);
       }
@@ -1263,17 +759,17 @@
   function renderCard() {
     card.innerHTML = '<h3>Settings</h3>';
     OPTS.forEach((o, r) => {
-      const row = document.createElement('div'); row.className = 'opt' + (r === cardRow ? ' sel' : '');
-      const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
-      const ch = document.createElement('span');
+      const row = doc.createElement('div'); row.className = 'opt' + (r === cardRow ? ' sel' : '');
+      const lbl = doc.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
+      const ch = doc.createElement('span');
       for (const [v, t] of o.choices) {
-        const c = document.createElement('span'); c.className = 'choice' + (o.get() === v ? ' on' : ''); c.textContent = t;
+        const c = doc.createElement('span'); c.className = 'choice' + (o.get() === v ? ' on' : ''); c.textContent = t;
         c.addEventListener('click', () => { cardRow = r; setOpt(o, v); });
         ch.appendChild(c);
       }
       row.append(lbl, ch); card.appendChild(row);
     });
-    const f = document.createElement('div'); f.className = 'foot'; f.textContent = '↑ ↓ choose  ·  ← → change  ·  esc close';
+    const f = doc.createElement('div'); f.className = 'foot'; f.textContent = '↑ ↓ choose  ·  ← → change  ·  esc close';
     card.appendChild(f);
   }
   function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sfx.key(); }
@@ -1356,21 +852,21 @@
 
   /* clicking or arrowing elsewhere rolls that line onto the roller (after a drag ends) */
   let selRaf = 0;
-  document.addEventListener('selectionchange', () => {
-    if (document.activeElement !== ta || selRaf) return;
+  on(doc, 'selectionchange', () => {
+    if (activeEl() !== ta || selRaf) return;
     selRaf = requestAnimationFrame(() => {
       selRaf = 0;
       if (caretIndex() !== caretIdx) updateCaret({ noRoll: mouseDown });
     });
   });
   ta.addEventListener('mousedown', () => { mouseDown = true; goalLeft = null; });
-  window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
+  on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
 
   /* paste types itself out, capped in total time */
   let pasting = null;
   function insertText(t) {
     snap = { value: ta.value, s: ta.selectionStart };
-    if (!document.execCommand('insertText', false, t)) {     // keeps native undo where supported
+    if (!doc.execCommand('insertText', false, t)) {     // keeps native undo where supported
       ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end');
       ta.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: t }));
     }
@@ -1406,29 +902,29 @@
     panel.classList.toggle('open');
     if (!panel.classList.contains('open')) ta.focus();
   }
-  window.addEventListener('keydown', (e) => {
+  function toggleEraser() {
+    S.backspace = S.backspace === 'fluid' ? 'vanish' : 'fluid'; commit(); buildPanel();
+    toast(S.backspace === 'fluid' ? 'Eraser: correction fluid' : 'Eraser: vanishing ink');
+  }
+  function toggleFullscreen() { doc.fullscreenElement ? doc.exitFullscreen() : el.requestFullscreen(); }
+  function exit() { saveNow(); host.exit?.(); }
+  // Keys are handled on the surface only. A key Typist uses is stopped here so the host does not
+  // act on it as well; every other key continues to the host (Obsidian's command palette, etc.).
+  // A key the host already handled (default prevented) is left alone.
+  const handled = (e) => { e.preventDefault(); e.stopPropagation(); };
+  el.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
     // fine-tuning panel for development: ⌥⌘.
-    if (mod(e) && e.altKey && e.code === 'Period') { e.preventDefault(); closeCard(); closePicker(); togglePanel(); return; }
-    if (e.key === 'Escape' && panel.classList.contains('open')) { panel.classList.remove('open'); ta.focus(); return; }
-    if (isOpen(sheetsOv)) return pickerKey(e);
-    if (isOpen(cardOv)) return cardKey(e);
-    if (EMBED && e.key === 'Escape' && !panel.classList.contains('open')) {
-      e.preventDefault(); saveNow(); toHost({ type: 'typist:exit' }); return;
-    }
-    if (mod(e) && e.code === 'Period') { e.preventDefault(); openCard(); return; }
-    if (mod(e) && e.code === 'KeyO') { e.preventDefault(); openPicker(); return; }
-    if (mod(e) && e.altKey && e.code === 'KeyN') { e.preventDefault(); newPage(); return; }
-    if (mod(e) && e.shiftKey && e.code === 'KeyE') {
-      e.preventDefault();
-      S.backspace = S.backspace === 'fluid' ? 'vanish' : 'fluid'; commit(); buildPanel();
-      toast(S.backspace === 'fluid' ? 'Eraser: correction fluid' : 'Eraser: vanishing ink');
-      return;
-    }
-    if (mod(e) && e.shiftKey && e.code === 'KeyF') {
-      e.preventDefault();
-      document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-      return;
-    }
+    if (mod(e) && e.altKey && e.code === 'Period') { handled(e); closeCard(); closePicker(); togglePanel(); return; }
+    if (e.key === 'Escape' && panel.classList.contains('open')) { handled(e); panel.classList.remove('open'); ta.focus(); return; }
+    if (isOpen(sheetsOv)) { e.stopPropagation(); return pickerKey(e); }
+    if (isOpen(cardOv)) { e.stopPropagation(); return cardKey(e); }
+    if (EMBED && e.key === 'Escape') { handled(e); exit(); return; }
+    if (mod(e) && e.code === 'Period') { handled(e); openCard(); return; }
+    if (mod(e) && e.code === 'KeyO') { handled(e); openPicker(); return; }
+    if (mod(e) && e.altKey && e.code === 'KeyN') { handled(e); newPage(); return; }
+    if (mod(e) && e.shiftKey && e.code === 'KeyE') { handled(e); toggleEraser(); return; }
+    if (mod(e) && e.shiftKey && e.code === 'KeyF') { handled(e); toggleFullscreen(); return; }
     if (e.target !== ta) return;
     hideHint();
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') goalLeft = null;
@@ -1443,11 +939,11 @@
     if (e.key.length === 1) { lastKey = e.key; sfx.key(); }
   });
 
-  window.addEventListener('keyup', (e) => keyUp(e.code));
-  window.addEventListener('blur', () => Object.keys(keyEls).forEach(keyUp));
+  el.addEventListener('keyup', (e) => keyUp(e.code));
+  on(win, 'blur', () => Object.keys(keyEls).forEach(keyUp));
 
   lamp.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus on the page
-  lamp.addEventListener('click', () => { document.body.classList.toggle('lamp-unlit'); sfx.lamp(); });
+  lamp.addEventListener('click', () => { el.classList.toggle('lamp-unlit'); sfx.lamp(); });
   const cord = $('#cord');
   cord.addEventListener('mousedown', (e) => e.preventDefault());
   cord.addEventListener('click', () => {
@@ -1478,10 +974,10 @@
     hintTimer = setTimeout(() => { hint.classList.remove('show'); sizer.classList.remove('show'); }, ms);
   }
   function hideHint() { clearTimeout(hintTimer); hint.classList.remove('show'); sizer.classList.remove('show'); }
-  window.addEventListener('mousemove', (e) => {
+  el.addEventListener('mousemove', (e) => {
     const moved = lastMouse && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) > 4;
     lastMouse = [e.clientX, e.clientY];
-    if (moved && !document.querySelector('.overlay.open') && !hint.matches(':hover') && !sizer.matches(':hover')) showHint();
+    if (moved && !el.querySelector('.overlay.open') && !hint.matches(':hover') && !sizer.matches(':hover')) showHint();
   });
 
   /* Type size bar: top is largest. Dragging previews live; the size is saved on release. */
@@ -1491,10 +987,10 @@
   function renderSizer() {
     const pos = (v) => ((FS_MAX - v) / (FS_MAX - FS_MIN)) * 100 + '%';
     const hi = Math.max(FS_MIN, maxFs());
-    document.querySelector('#sizer .track').style.setProperty('--limit', pos(hi));
-    document.querySelector('#sizer .knob').style.top = pos(FS);
-    document.querySelector('#sizer .val').textContent = FS;
-    document.querySelector('#sizer').title = hi < FS_MAX ? 'Type size (a wider window allows larger type)' : 'Type size';
+    $('#sizer .track').style.setProperty('--limit', pos(hi));
+    $('#sizer .knob').style.top = pos(Math.max(FS_MIN, FS));
+    $('#sizer .val').textContent = FS;
+    $('#sizer').title = hi < FS_MAX ? 'Type size (a wider window allows larger type)' : 'Type size';
   }
   function sizeFromPointer(e) {
     const r = sizerTrack.getBoundingClientRect(), hi = Math.max(FS_MIN, maxFs());
@@ -1509,14 +1005,14 @@
     sizer.classList.add('drag'); clearTimeout(hintTimer);
     sizeFromPointer(e);
   });
-  window.addEventListener('pointermove', (e) => { if (sizer.classList.contains('drag')) sizeFromPointer(e); });
+  on(win, 'pointermove', (e) => { if (sizer.classList.contains('drag')) sizeFromPointer(e); });
   const endSize = () => {
     if (!sizer.classList.contains('drag')) return;
     sizer.classList.remove('drag'); saveSettings(); showHint(1200); ta.focus();
   };
-  window.addEventListener('pointerup', endSize);
-  window.addEventListener('pointercancel', endSize);
-  window.addEventListener('blur', endSize);
+  on(win, 'pointerup', endSize);
+  on(win, 'pointercancel', endSize);
+  on(win, 'blur', endSize);
   sizer.addEventListener('mousedown', (e) => e.preventDefault());
   sizer.addEventListener('mouseenter', () => clearTimeout(hintTimer));
   sizer.addEventListener('mouseleave', () => { if (!sizer.classList.contains('drag')) showHint(1200); });
@@ -1530,17 +1026,22 @@
     if (act === 'sheets') openPicker();
     else if (act === 'new') { ta.focus(); newPage(); }
     else if (act === 'settings') openCard();
-    else if (act === 'exit') { saveNow(); toHost({ type: 'typist:exit' }); }
+    else if (act === 'exit') exit();
   });
 
   /* ---------------- persistence & boot ---------------- */
   let saveTimer = 0;
   function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
-  ta.value = EMBED ? '' : loadDoc();
-  window.addEventListener('beforeunload', saveNow);
+  if (hostLoaded) { const n = parseNote(host.markdown); ta.value = n.text; noteMeta = n.meta; }
 
-  window.addEventListener('resize', () => apply());
-  document.addEventListener('mousedown', (e) => {
+  // Re-measure when the container changes size (window resize, Obsidian pane resize).
+  let lastSize = '';
+  const resizeObs = new win.ResizeObserver(() => {
+    const size = W() + 'x' + H();
+    if (size !== lastSize && W() > 0) { lastSize = size; apply(); }
+  });
+  resizeObs.observe(el);
+  el.addEventListener('mousedown', (e) => {
     if (e.target.closest && e.target.closest('.overlay, #hint, #sizer')) return;
     if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== ta) setTimeout(() => ta.focus());
   });
@@ -1549,25 +1050,54 @@
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
   apply();
-  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => apply());
+  let destroyed = false;
+  (doc.fonts ? doc.fonts.ready : Promise.resolve()).then(() => { if (!destroyed) apply(); });
   showHint(6000);
+  if (EMBED) el.classList.add('embed');
 
-  if (EMBED) {
-    document.body.classList.add('embed');
-    window.addEventListener('message', (e) => {
-      if (e.source !== window.parent || !e.data || e.data.type !== 'typist:load') return;
-      if (e.data.settings) S = { ...DEFAULTS, ...e.data.settings };
-      const text = fromMarkdown(e.data.markdown || '');
+  return {
+    /** Show a note. Settings, when given, replace the current ones. */
+    load(markdown, settings) {
+      if (settings) S = { ...defaults, ...settings };
+      const n = parseNote(markdown || '');
+      noteMeta = n.meta;
+      const first = !hostLoaded;
       hostLoaded = true;
-      if (ta.value !== text) {   // skip the echo of our own save
-        ta.value = text; memory.innerHTML = '';
-        ta.setSelectionRange(text.length, text.length);
-      }
-      apply(); buildPanel(); ta.focus();
-    });
-    toHost({ type: 'typist:ready' });
-  }
-})();
-</script>
-</body>
-</html>
+      if (ta.value !== n.text) {
+        ta.value = n.text; memory.innerHTML = '';
+        ta.setSelectionRange(n.text.length, n.text.length);
+      } else if (first) ta.setSelectionRange(n.text.length, n.text.length);
+      apply(); buildPanel();
+    },
+    /** The note as Markdown, or null if no note has been loaded yet. */
+    getMarkdown,
+    /** Report any pending change to the host now. */
+    flush: saveNow,
+    focus: () => ta.focus({ preventScroll: true }),
+    settings: () => ({ ...S }),
+    togglePages: () => (isOpen(sheetsOv) ? closePicker() : openPicker()),
+    toggleSettings: () => (isOpen(cardOv) ? closeCard() : openCard()),
+    /** Close whatever is open over the page. Returns false if nothing was open. */
+    escape() {
+      if (panel.classList.contains('open')) { panel.classList.remove('open'); ta.focus(); return true; }
+      if (isOpen(sheetsOv)) { closePicker(); return true; }
+      if (isOpen(cardOv)) { closeCard(); return true; }
+      return false;
+    },
+    newPage: () => { ta.focus(); newPage(); },
+    toggleEraser,
+    toggleFullscreen,
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      saveNow();
+      resizeObs.disconnect();
+      cleanups.forEach((f) => f());
+      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer);
+      if (roll) cancelAnimationFrame(roll.raf);
+      if (pasting) cancelAnimationFrame(pasting.raf);
+      if (ac) ac.close();
+      styleEl.remove(); el.remove();
+    },
+  };
+}

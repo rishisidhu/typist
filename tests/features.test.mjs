@@ -1,5 +1,5 @@
-// Feature check for the prototype: drives it in headless Chrome and verifies each
-// feature through what appears on the page. Run with `npm test`.
+// Feature check for the standalone page (dist/web/index.html): drives it in headless Chrome and
+// verifies each feature through what appears on the page. Run with `npm test`, which builds first.
 // Set CHROME_PATH if Chrome is not in the default macOS location.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -7,9 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'prototype');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'web');
 const server = http.createServer((req, res) => {
-  // an empty page on the same origin, used to reset storage before the prototype loads
+  // an empty page on the same origin, used to reset storage before the page loads
   if (req.url === '/blank') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<!doctype html>'); return; }
   const file = path.join(root, req.url === '/' ? 'index.html' : req.url.split('?')[0]);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
@@ -149,22 +149,22 @@ await p.keyboard.press('Backspace'); await wait(500);
 // 13b type size bar
 await p.mouse.move(300, 300); await p.mouse.move(340, 330); await wait(300);
 const track = await ev(() => { const r = document.querySelector('#sizer .track').getBoundingClientRect(); return [r.x + r.width / 2, r.y, r.height]; });
-const fs0 = await ev(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'));
+const fs0 = await ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'));
 const knob0 = await ev(() => parseFloat(document.querySelector('#sizer .knob').style.top) / 100);
 await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
 await p.mouse.move(track[0], track[1] + track[2] * .95, { steps: 4 }); await p.mouse.up(); await wait(300);
-const fs1 = await ev(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'));
+const fs1 = await ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'));
 check('Size bar drag changes type size and keeps focus', fs1 !== fs0 && parseInt(fs1) < parseInt(fs0)
   && (await ev(() => document.activeElement === document.querySelector('#ta'))), `${fs0} -> ${fs1}`);
 check('Size bar saves the size', (await ev(() => JSON.parse(localStorage.getItem('typist.settings.v4')).fontSize)) === parseInt(fs1));
 await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
 await p.mouse.move(track[0], track[1] + track[2] * knob0, { steps: 4 }); await p.mouse.up(); await wait(300);
-check('Size bar returns to the starting size', (await ev(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'))) === fs0);
+check('Size bar returns to the starting size', (await ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'))) === fs0);
 
 // 14 lamp + cord
 const lamp = await ev(() => { const r = document.querySelector('#lamp').getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; });
 await p.mouse.click(lamp[0], lamp[1]); await wait(200);
-check('Clicking the lamp switches it off', await ev(() => document.body.classList.contains('lamp-unlit')));
+check('Clicking the lamp switches it off', await ev(() => document.querySelector('.typist').classList.contains('lamp-unlit')));
 await wait(450);
 // the typing line must be clearly darker with the lamp off: compare the paper's rendered brightness
 const shot = async () => {
@@ -186,7 +186,7 @@ await p.mouse.click(lamp[0], lamp[1]); await wait(100);
 await p.mouse.click(lamp[0], lamp[1]); await wait(200);
 const cord = await ev(() => { const r = document.querySelector('#cord').getBoundingClientRect(); return [r.x + 8, r.y + 42]; });
 await p.mouse.click(cord[0], cord[1]); await wait(300);
-check('Pull cord switches to even light', await ev(() => document.body.classList.contains('lamp-wide')));
+check('Pull cord switches to even light', await ev(() => document.querySelector('.typist').classList.contains('lamp-wide')));
 await p.mouse.click(cord[0] + 0, cord[1]); await wait(600);
 
 // 15 knobs
@@ -218,7 +218,7 @@ for (const m of ['roller', 'paper', 'full']) {
   await ev(() => { const bar = document.querySelector('#typebar'); window.__taps = 0;
     const animate = bar.animate.bind(bar); bar.animate = (...a) => { window.__taps++; return animate(...a); }; });
   await p.keyboard.type('m'); await wait(60);
-  const st = await ev(() => ({ cls: document.body.className, bar: window.__taps,
+  const st = await ev(() => ({ cls: document.querySelector('.typist').className, bar: window.__taps,
     rollerBottom: document.querySelector('#machine .roller').getBoundingClientRect().bottom }));
   if (m === 'roller') check('Roller only: bar sits on the bottom edge', Math.abs(st.rollerBottom - 800) < 1, `bottom ${st.rollerBottom}`);
   check(`Machine mode "${m}" applies and typebar taps`, (m === 'full' ? !/machine-/.test(st.cls) : st.cls.includes('machine-' + m)) && st.bar > 0);

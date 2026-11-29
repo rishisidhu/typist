@@ -21,6 +21,10 @@ if (!fs.existsSync(from)) {
 }
 const to = path.join(configDir, 'plugins', 'typist');
 fs.mkdirSync(to, { recursive: true });
+// Remove files from earlier builds; data.json holds the user's settings and is kept.
+for (const f of fs.readdirSync(to)) {
+  if (f !== 'data.json' && !fs.existsSync(path.join(from, f))) fs.rmSync(path.join(to, f), { recursive: true });
+}
 for (const f of fs.readdirSync(from)) fs.copyFileSync(path.join(from, f), path.join(to, f));
 console.log(`Installed to ${to}`);
 console.log('In Obsidian: Settings > Community plugins > enable "Typist" (reload the app if it was already enabled).');

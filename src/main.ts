@@ -1,0 +1,106 @@
+import { Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
+import type { Settings } from './surface/surface.js';
+import { ICON, TypistView, VIEW_TYPE } from './view';
+
+export default class TypistPlugin extends Plugin {
+  settings: Settings = {};
+
+  async onload(): Promise<void> {
+    this.settings = (await this.loadData()) ?? {};
+
+    this.registerView(VIEW_TYPE, (leaf) => new TypistView(leaf, this));
+
+    this.addRibbonIcon(ICON, 'Open in Typist', () => {
+      const view = this.app.workspace.getActiveViewOfType(TypistView);
+      if (view) void this.closeTypist(view.leaf);
+      else this.openActiveFile();
+    });
+
+    this.addCommand({
+      id: 'open-in-typist',
+      name: 'Open current note in Typist',
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        const ok = !!file && file.extension === 'md' && !this.app.workspace.getActiveViewOfType(TypistView);
+        if (ok && !checking) void this.openFile(file);
+        return ok;
+      },
+    });
+
+    this.addCommand({
+      id: 'back-to-editor',
+      name: 'Back to editor',
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(TypistView);
+        if (view && !checking) void this.closeTypist(view.leaf);
+        return !!view;
+      },
+    });
+
+    // Actions on the open manuscript. No default hotkeys: users can assign their own.
+    const actions: [string, string, (view: TypistView) => void][] = [
+      ['show-pages', 'Show pages', (v) => v.surface?.togglePages()],
+      ['show-settings', 'Show settings', (v) => v.surface?.toggleSettings()],
+      ['new-page', 'New page', (v) => v.surface?.newPage()],
+      ['toggle-eraser', 'Switch eraser', (v) => v.surface?.toggleEraser()],
+    ];
+    for (const [id, name, run] of actions) {
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking) => {
+          const view = this.app.workspace.getActiveViewOfType(TypistView);
+          if (view && !checking) run(view);
+          return !!view;
+        },
+      });
+    }
+
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+      if (!(file instanceof TFile) || file.extension !== 'md') return;
+      menu.addItem((item) => item
+        .setTitle('Open in Typist')
+        .setIcon(ICON)
+        .onClick(() => { void this.openFile(file); }));
+    }));
+
+    // Obsidian's status bar floats over the bottom of the view, so hide it while Typist is active.
+    const syncStatusBar = () => document.body.toggleClass('typist-active',
+      !!this.app.workspace.getActiveViewOfType(TypistView));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', syncStatusBar));
+    this.registerEvent(this.app.workspace.on('layout-change', syncStatusBar));
+    this.app.workspace.onLayoutReady(syncStatusBar);
+  }
+
+  onunload(): void {
+    document.body.removeClass('typist-active');
+  }
+
+  async updateSettings(settings: Settings): Promise<void> {
+    this.settings = settings;
+    await this.saveData(settings);
+  }
+
+  openActiveFile(): void {
+    const file = this.app.workspace.getActiveFile();
+    if (!file || file.extension !== 'md') {
+      new Notice('Open a note first, then choose Open in Typist.');
+      return;
+    }
+    void this.openFile(file);
+  }
+
+  async openFile(file: TFile): Promise<void> {
+    const leaf = this.app.workspace.getLeaf(false);
+    await leaf.setViewState({ type: VIEW_TYPE, state: { file: file.path }, active: true });
+  }
+
+  /** Save and return the tab to the normal Markdown editor for the same note. */
+  async closeTypist(leaf: WorkspaceLeaf): Promise<void> {
+    const view = leaf.view;
+    if (!(view instanceof TypistView) || !view.file) return;
+    const path = view.file.path;
+    await view.save();
+    await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source' }, active: true });
+  }
+}

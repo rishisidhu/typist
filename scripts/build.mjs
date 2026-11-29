@@ -40,15 +40,12 @@ const app = (await bundle('web.js')).replace(/<\/script/gi, '<\\/script');
 const head = `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Typist</title>`;
-const fonts = `<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Courier+Prime&display=swap" rel="stylesheet">
-<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #3f3831; } #typist { height: 100%; }</style>`;
+const pageStyle = `<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #3f3831; } #typist { height: 100%; }</style>`;
 const body = `<div id="typist"></div>\n<script>\n${app}</script>`;
 fs.mkdirSync(out('web'), { recursive: true });
 fs.writeFileSync(out('web', 'index.html'),
-  `<!doctype html>\n<html lang="en">\n<head>\n${head}\n${fonts}\n</head>\n<body>\n${body}\n</body>\n</html>\n`);
-fs.writeFileSync(out('web', 'typist.html'), `<title>Typist</title>\n${fonts}\n${body}\n`);
+  `<!doctype html>\n<html lang="en">\n<head>\n${head}\n${pageStyle}\n</head>\n<body>\n${body}\n</body>\n</html>\n`);
+fs.writeFileSync(out('web', 'typist.html'), `<title>Typist</title>\n${pageStyle}\n${body}\n`);
 fs.writeFileSync(out('web', 'surface.js'), await bundle('surface/surface.js', { globalName: 'TypistSurface' }));
 
 console.log('Built dist/obsidian/typist/ and dist/web/');

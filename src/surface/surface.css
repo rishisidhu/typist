@@ -13,7 +13,7 @@
   --pool-y: 60cqh;     /* set from JS: centre of the typing line */
   --fs: 20px;         /* type size */
   --roller-top: 70cqh; /* set from JS: just under the typing line */
-  --font: "Courier Prime", "Courier New", Courier, monospace;
+  --font: "Courier New", Courier, monospace;
 }
 /* The surface fills its container. Containment makes the container the reference for
    fixed-position layers, and container units (cqw, cqh) size everything to it. */

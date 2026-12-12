@@ -7,6 +7,7 @@
  * kept until it changes, so an edit re-lays out only the paragraphs it touches.
  */
 import { TAB, clusterStarts, clusterWidth, isPlainAscii, isSpace, isWordChar } from './text.ts';
+import { isFence, styleParagraph, type ParaStyle } from './markdown.ts';
 
 export const COLS = 62;
 export const PAGE_LINES = 40;
@@ -21,6 +22,16 @@ export interface ParaLayout {
   /** Cluster starts and their columns, plus the paragraph length; null when every character is one column. */
   cs: number[] | null;
   x: number[] | null;
+  /** Column where the first line starts, and where the lines after it start. */
+  indent: number;
+  hang: number;
+}
+
+export interface LayoutOptions {
+  /** Ranges [from, to) that take no columns (Markdown markers off the typing paragraph). */
+  hidden?: [number, number][];
+  indent?: number;
+  hang?: number;
 }
 
 /**
@@ -29,25 +40,30 @@ export interface ParaLayout {
  * never moved down whole). Spaces at the end of a line hang in the margin, so a line never starts
  * with the space that ended the one before.
  */
-export function layoutParagraph(s: string, cols = COLS): ParaLayout {
+export function layoutParagraph(s: string, opts: LayoutOptions = {}, cols = COLS): ParaLayout {
   const ff: number[] = [];
   const lines = [0], ends: number[] = [];
-  if (isPlainAscii(s)) {
+  const indent = opts.indent ?? 0, hang = opts.hang ?? 0;
+  const hidden = (opts.hidden ?? []).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+  if (!hidden.length && !indent && !hang && isPlainAscii(s)) {
     let col = 0;
     for (let i = 0; i < s.length; i++) {
       if (s.charCodeAt(i) !== 32 && col >= cols) { ends.push(col); lines.push(i); col = 0; }
       col++;
     }
     ends.push(col);
-    return { lines, ends, ff, cs: null, x: null };
+    return { lines, ends, ff, cs: null, x: null, indent: 0, hang: 0 };
   }
   const cs = clusterStarts(s), n = cs.length - 1, x = new Array<number>(n + 1);
-  let col = 0;
+  let col = indent, h = 0;
+  const lineStart = () => (lines.length === 1 ? indent : hang);
   for (let k = 0; k < n; k++) {
+    while (h < hidden.length && hidden[h][1] <= cs[k]) h++;
+    if (h < hidden.length && hidden[h][0] <= cs[k]) { x[k] = col; continue; }   // a marker: no columns
     const c = s.slice(cs[k], cs[k + 1]);
     if (c === '\t' || isSpace(c)) { x[k] = col; col += c === '\t' ? TAB - (col % TAB) : clusterWidth(c); continue; }
     const w = clusterWidth(c);
-    if (w > 0 && col + w > cols && col > 0) { ends.push(col); lines.push(cs[k]); col = 0; }
+    if (w > 0 && col + w > cols && col > lineStart()) { ends.push(col); lines.push(cs[k]); col = hang; }
     x[k] = col; col += w;
   }
   x[n] = col; ends.push(col);
@@ -56,7 +72,7 @@ export function layoutParagraph(s: string, cols = COLS): ParaLayout {
     while (li > 0 && lines[li] > i) li--;
     if (ff[ff.length - 1] !== li) ff.push(li);
   }
-  return { lines, ends, ff, cs, x };
+  return { lines, ends, ff, cs, x, indent, hang };
 }
 
 /** Position on the page: visual line (counted from the top of the document) and column. */
@@ -66,7 +82,17 @@ export interface CharBox { ch: string; offset: number; line: number; col: number
 
 export class Doc {
   private paras: string[];
-  private lay: ParaLayout[];
+  private lay: (ParaLayout | null)[];
+  /** Markdown style of each paragraph, and whether it was styled as inside a code fence. */
+  private sty: (ParaStyle | null)[];
+  private styFence: boolean[] = [];
+  /** Whether a code fence is open after each paragraph. */
+  private fenceAfter: boolean[] = [];
+  /** A number for each layout, so the renderer can tell when a paragraph was laid out again. */
+  private ids: number[] = [];
+  private nextId = 1;
+  /** The paragraph being typed: shown as typed, with no markers hidden. */
+  private livePara = -1;
   /** Offset of each paragraph's first character and its first visual line; valid below `dirty`. */
   private start: number[] = [];
   private first: number[] = [];
@@ -75,24 +101,65 @@ export class Doc {
 
   constructor(text = '') {
     this.paras = text.split('\n');
-    this.lay = this.paras.map((p) => layoutParagraph(p));
+    this.lay = this.paras.map(() => null);
+    this.sty = this.paras.map(() => null);
     this.len = text.length;
+    this.sync();
   }
+
+  private layout(i: number): void {
+    const st = this.sty[i]!, live = i === this.livePara;
+    this.lay[i] = layoutParagraph(this.paras[i], live
+      ? { hang: st.liveHang }
+      : { hidden: st.hidden, indent: st.indent, hang: st.hang });
+    this.ids[i] = this.nextId++;
+  }
+
+  /** Make paragraph `p` the one being typed. Returns true if anything was laid out again. */
+  setLive(p: number): boolean {
+    if (p === this.livePara) return false;
+    const old = this.livePara;
+    this.livePara = p;
+    this.sync();
+    for (const i of [old, p]) if (i >= 0 && i < this.paras.length) {
+      const L = this.lay[i]!, st = this.sty[i]!;
+      const plain = !st.hidden.length && !st.indent && st.hang === st.liveHang;
+      if (plain) continue;   // looks the same either way
+      this.layout(i);
+      if (this.lay[i]!.lines.length !== L.lines.length) this.dirty = Math.min(this.dirty, i);
+    }
+    return true;
+  }
+  get live(): number { return this.livePara; }
+  /** The Markdown style of paragraph `i`. */
+  style(i: number): ParaStyle { this.sync(); return this.sty[i]!; }
+  /** Changes whenever paragraph `i` is laid out again. */
+  layoutId(i: number): number { this.sync(); return this.ids[i]; }
 
   get length(): number { return this.len; }
   get paragraphCount(): number { return this.paras.length; }
   text(): string { return this.paras.join('\n'); }
 
+  /** Bring offsets, line numbers, styles and layouts up to date from the first changed paragraph. */
   private sync(): void {
     const n = this.paras.length;
     if (this.dirty >= n && this.start.length === n) return;
     this.start.length = n; this.first.length = n;
     let i = Math.min(this.dirty, n);
     let off = i === 0 ? 0 : this.start[i - 1] + this.paras[i - 1].length + 1;
-    let line = i === 0 ? 0 : this.first[i - 1] + this.lay[i - 1].lines.length;
+    let line = i === 0 ? 0 : this.first[i - 1] + this.lay[i - 1]!.lines.length;
+    let fence = i === 0 ? false : this.fenceAfter[i - 1];
     for (; i < n; i++) {
+      // A paragraph is styled again when it changed or when a code fence above it opened or closed.
+      if (!this.sty[i] || this.styFence[i] !== fence) {
+        this.sty[i] = styleParagraph(this.paras[i], fence);
+        this.styFence[i] = fence;
+        this.lay[i] = null;
+      }
+      if (!this.lay[i]) this.layout(i);
+      this.fenceAfter[i] = fence = fence !== isFence(this.paras[i]);
       this.start[i] = off; this.first[i] = line;
-      off += this.paras[i].length + 1; line += this.lay[i].lines.length;
+      off += this.paras[i].length + 1; line += this.lay[i]!.lines.length;
     }
     this.dirty = n;
   }
@@ -116,7 +183,7 @@ export class Doc {
   get lineCount(): number {
     this.sync();
     const n = this.paras.length - 1;
-    return this.first[n] + this.lay[n].lines.length;
+    return this.first[n] + this.lay[n]!.lines.length;
   }
 
   slice(a: number, b: number): string {
@@ -136,14 +203,20 @@ export class Doc {
     const removed = this.slice(from, to);
     const pa = this.paraAt(from), pb = this.paraAt(to);
     const text = this.paras[pa].slice(0, from - this.start[pa]) + insert + this.paras[pb].slice(to - this.start[pb]);
-    const parts = text.split('\n'), lays = parts.map((p) => layoutParagraph(p));
-    if (parts.length < 5000) {
-      this.paras.splice(pa, pb - pa + 1, ...parts);
-      this.lay.splice(pa, pb - pa + 1, ...lays);
-    } else {
-      this.paras = this.paras.slice(0, pa).concat(parts, this.paras.slice(pb + 1));
-      this.lay = this.lay.slice(0, pa).concat(lays, this.lay.slice(pb + 1));
-    }
+    const parts = text.split('\n'), empty = parts.map(() => null);
+    const splice = <T>(a: T[], items: T[]): T[] => {
+      if (items.length < 5000) { a.splice(pa, pb - pa + 1, ...items); return a; }
+      return a.slice(0, pa).concat(items, a.slice(pb + 1));
+    };
+    this.paras = splice(this.paras, parts);
+    this.lay = splice<ParaLayout | null>(this.lay, empty);
+    this.sty = splice<ParaStyle | null>(this.sty, empty);
+    this.styFence = splice(this.styFence, parts.map(() => false));
+    this.fenceAfter = splice(this.fenceAfter, parts.map(() => false));
+    this.ids = splice(this.ids, parts.map(() => 0));
+    // The edit happens where the caret is, so the paragraph it ends in stays the typing one.
+    if (this.livePara > pb) this.livePara += parts.length - (pb - pa + 1);
+    else if (this.livePara >= pa) this.livePara = pa + parts.length - 1;
     this.dirty = Math.min(this.dirty, pa);
     this.len += insert.length - removed.length;
     return removed;
@@ -164,17 +237,20 @@ export class Doc {
   /** Line and column of the caret at `offset`. At a soft wrap the caret sits at the start of the next line. */
   posOf(offset: number): Pos {
     offset = Math.max(0, Math.min(offset, this.len));
-    const p = this.paraAt(offset), L = this.lay[p], o = offset - this.start[p];
+    const p = this.paraAt(offset), L = this.lay[p]!, o = offset - this.start[p];
     const li = this.lineIn(L, o);
     return { line: this.first[p] + li, col: Math.min(this.colIn(L, li, o), COLS) };
   }
 
   /** The visual line: its offsets [start, end) (end before any line break) and end column. */
-  line(line: number): { start: number; end: number; endCol: number; last: boolean; para: number } {
+  line(line: number): { start: number; end: number; startCol: number; endCol: number; last: boolean; para: number; index: number } {
     line = Math.max(0, Math.min(line, this.lineCount - 1));
-    const p = this.paraOfLine(line), L = this.lay[p], li = line - this.first[p], s = this.start[p];
+    const p = this.paraOfLine(line), L = this.lay[p]!, li = line - this.first[p], s = this.start[p];
     const last = li === L.lines.length - 1;
-    return { start: s + L.lines[li], end: s + (last ? this.paras[p].length : L.lines[li + 1]), endCol: L.ends[li], last, para: p };
+    return {
+      start: s + L.lines[li], end: s + (last ? this.paras[p].length : L.lines[li + 1]),
+      startCol: li === 0 ? L.indent : L.hang, endCol: L.ends[li], last, para: p, index: li,
+    };
   }
   lineText(line: number): string {
     const r = this.line(line);
@@ -185,7 +261,7 @@ export class Doc {
   offsetAt(line: number, col: number): number {
     if (line < 0) return 0;
     if (line >= this.lineCount) return this.len;
-    const r = this.line(line), L = this.lay[r.para], s = this.start[r.para];
+    const r = this.line(line), L = this.lay[r.para]!, s = this.start[r.para];
     let best: number;
     if (!L.cs || !L.x) best = r.start + Math.max(0, Math.min(Math.round(col), r.end - r.start));
     else {
@@ -193,7 +269,7 @@ export class Doc {
       best = r.start; let d = Infinity;
       for (let k = k0; k <= k1; k++) {
         const c = k === k1 ? r.endCol : L.x[k], dd = Math.abs(c - col);
-        if (dd < d) { d = dd; best = s + L.cs[k]; }
+        if (dd <= d) { d = dd; best = s + L.cs[k]; }   // on a tie, after any hidden markers
       }
     }
     if (!r.last && best >= r.end) best = this.prevBoundary(r.end);
@@ -206,7 +282,7 @@ export class Doc {
     a = Math.max(0, a); b = Math.min(this.len, b);
     if (b <= a) return out;
     for (let p = this.paraAt(a); p < this.paras.length; p++) {
-      const s = this.start[p], t = this.paras[p], L = this.lay[p];
+      const s = this.start[p], t = this.paras[p], L = this.lay[p]!;
       if (s > b) break;
       const from = Math.max(a, s) - s, to = Math.min(b, s + t.length) - s;
       const cs = L.cs;
@@ -234,14 +310,14 @@ export class Doc {
 
   prevBoundary(offset: number): number {
     if (offset <= 0) return 0;
-    const p = this.paraAt(offset), o = offset - this.start[p], cs = this.lay[p].cs;
+    const p = this.paraAt(offset), o = offset - this.start[p], cs = this.lay[p]!.cs;
     if (o === 0) return offset - 1;
     if (!cs) return offset - 1;
     return this.start[p] + cs[bsearch(cs, o - 1)];
   }
   nextBoundary(offset: number): number {
     if (offset >= this.len) return this.len;
-    const p = this.paraAt(offset), o = offset - this.start[p], t = this.paras[p], cs = this.lay[p].cs;
+    const p = this.paraAt(offset), o = offset - this.start[p], t = this.paras[p], cs = this.lay[p]!.cs;
     if (o >= t.length) return offset + 1;
     if (!cs) return offset + 1;
     return this.start[p] + cs[bsearch(cs, o) + 1];
@@ -290,7 +366,7 @@ export class Doc {
   pages(): [number, number][] {
     this.sync();
     const total = this.lineCount, hard: number[] = [];
-    for (let p = 0; p < this.paras.length; p++) for (const li of this.lay[p].ff) hard.push(this.first[p] + li + 1);
+    for (let p = 0; p < this.paras.length; p++) for (const li of this.lay[p]!.ff) hard.push(this.first[p] + li + 1);
     const pages: [number, number][] = [];
     let start = 0;
     for (const stop of [...hard, Infinity]) {

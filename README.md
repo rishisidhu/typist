@@ -35,6 +35,14 @@ and the lamp switches the light. Scrolling turns the roller: it moves the cursor
 the paper follows. Moving the mouse shows a shortcut bar and, on the left edge, a type size bar;
 typing hides both.
 
+## Markdown on the paper
+
+The paragraph being typed shows its Markdown as typed. Every other paragraph shows it the way a
+typist would mark it: links show only their text, underlined; `*emphasis*` is underlined;
+`**strong**` is struck twice; `# Heading` is underlined capitals and `## Heading` underlined,
+with the `#` marks in the left margin; quotes are indented five columns; list items hang under
+their text; `---` is typed across the page. The note itself is never changed.
+
 ## Documents and pages
 
 A document is a single Markdown file. Pages are computed from the layout: a page holds 40 lines
@@ -78,7 +86,7 @@ eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Ob
 | Path | Contents |
 | --- | --- |
 | `src/surface/` | The typing surface: drawing the page, keyboard and mouse input, machine, lamp, sound and effects; mounts into any element |
-| `src/editor/` | The text model: line breaking and pages (`layout.ts`), character widths (`text.ts`), undo (`history.ts`) |
+| `src/editor/` | The text model: line breaking and pages (`layout.ts`), Markdown in typed form (`markdown.ts`), character widths (`text.ts`), undo (`history.ts`) |
 | `src/document.ts` | Markdown in and out: page breaks, frontmatter, line endings |
 | `src/main.ts`, `src/view.ts` | The Obsidian plugin and its view |
 | `src/web.js` | The standalone page, which stores the note in the browser |
@@ -90,6 +98,8 @@ eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Ob
 - `tests/document.test.mjs`: the Markdown round trip.
 - `tests/layout.test.mjs`: line breaking, wide and combined characters, tabs, positions, pages
   and undo grouping.
+- `tests/markdown.test.mjs`: how links, emphasis, headings, quotes, lists and code fences are
+  shown off the typing paragraph.
 - `tests/features.test.mjs`: every feature on the standalone page (typebar, keyboard, erasers,
   paste, paging, lamp, settings, persistence, machine modes), verified through what appears on
   the page.

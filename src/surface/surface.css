@@ -80,6 +80,18 @@
 #textIn { position: absolute; left: 0; top: 0; width: 100%; will-change: transform; }
 #text .line { position: absolute; white-space: pre; height: var(--lh); line-height: var(--lh); }
 #text .cell { display: inline-block; text-align: center; overflow: visible; }
+/* Markdown in typed form: underlining and striking twice, as a typist would. */
+#text .md-em, #text .md-link, #text .md-h1, #text .md-h2 {
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em;
+}
+#text .md-h1 { text-transform: uppercase; }
+#text .md-strong { color: var(--ink-strong); text-shadow: .55px 0 0 currentColor, 0 0 .5px rgba(38,34,29,.65); }
+#text .md-strike { text-decoration: line-through; text-decoration-thickness: 1px; }
+/* A heading's # marks, faint in the left margin. */
+#text .line[data-margin]::before {
+  content: attr(data-margin); position: absolute; right: 100%; margin-right: 1.5ch;
+  color: rgba(38,34,29,.3); text-shadow: none;
+}
 #text .probe { position: absolute; visibility: hidden; white-space: pre; left: -99999px; top: 0; }
 #selLayer > div { position: absolute; height: var(--lh); }
 #selLayer .sel { background: rgba(176,138,62,.16); }

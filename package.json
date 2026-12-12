@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "npm run typecheck && npm run build && node --test tests/document.test.mjs tests/layout.test.mjs && node tests/features.test.mjs && node tests/editor.test.mjs && node tests/pane.test.mjs",
+    "test": "npm run typecheck && npm run build && node --test tests/document.test.mjs tests/layout.test.mjs tests/markdown.test.mjs && node tests/features.test.mjs && node tests/editor.test.mjs && node tests/pane.test.mjs",
     "install:obsidian": "node scripts/install-obsidian.mjs"
   },
   "devDependencies": {

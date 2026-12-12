@@ -325,6 +325,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
   /** Slide the guide to the caret and roll its line onto the roller. */
   function updateCaret({ fast = false, instant = false, holdGuide = false, noRoll = false } = {}) {
+    // The caret's paragraph is shown as typed. It switches when the caret settles in another one
+    // (not during a drag, so the text does not reflow under the pointer).
+    if (!mouseDown && !composing && ms.setLive(ms.paraAt(sel.head))) { paginate(); render(); }
     const caret = caretAt(sel.head);
     const lineChanged = caret.top !== caretPos.top;
     caretPos = caret;
@@ -609,20 +612,36 @@ export function createSurface({ mount, shadow = false, host = {} }) {
      exactly its columns, so a glyph from a fallback font cannot shift the rest of the line. */
   const lineEls = [], lineKeys = [];
   const PLAIN_RE = /^[\x20-\x7e]*$/;
+  /** Classes for the Markdown marks covering offset `o` of a paragraph. */
+  function marksAt(marks, o) {
+    let cls = '';
+    for (const m of marks) if (m.from <= o && o < m.to) cls += (cls ? ' ' : '') + 'md-' + m.mark;
+    return cls;
+  }
   function drawLine(node, line) {
     const r = ms.line(line), t = ms.slice(r.start, r.end);
-    if (PLAIN_RE.test(t)) { node.textContent = t; return; }
+    const st = ms.style(r.para), live = r.para === ms.live;
+    // Off the typing paragraph a heading's # marks sit in the left margin, and a rule is typed across the page.
+    if (!live && st.level && r.index === 0) node.dataset.margin = '#'.repeat(st.level); else delete node.dataset.margin;
+    if (!live && st.block === 'rule') { node.textContent = '-'.repeat(COLS); return; }
+    if (!st.marks.length && (live || !st.hidden.length) && PLAIN_RE.test(t)) { node.textContent = t; return; }
     node.textContent = '';
-    let run = '';
-    const flush = () => { if (run) { node.appendChild(doc.createTextNode(run)); run = ''; } };
+    const ps = ms.paraStart(r.para);
+    let box = node, boxCls = '', run = '';
+    const flush = () => { if (run) { box.appendChild(doc.createTextNode(run)); run = ''; } };
     for (const b of ms.boxes(r.start, r.end)) {
+      if (!b.width) continue;   // hidden markers, page breaks and other zero-width characters
+      const cls = st.marks.length ? marksAt(st.marks, b.offset - ps) : '';
+      if (cls !== boxCls) {
+        flush(); boxCls = cls;
+        if (cls) { box = doc.createElement('span'); box.className = cls; node.appendChild(box); } else box = node;
+      }
       if (b.ch.length === 1 && PLAIN_RE.test(b.ch)) { run += b.ch; continue; }
       flush();
-      if (!b.width) continue;   // page breaks and other zero-width characters
       const span = doc.createElement('span');
       span.className = 'cell'; span.style.width = b.width * CW + 'px';
       if (b.ch !== '\t') span.textContent = b.ch;
-      node.appendChild(span);
+      box.appendChild(span);
     }
     flush();
   }
@@ -632,12 +651,13 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       let node = lineEls[i];
       if (!node) { node = lineEls[i] = doc.createElement('div'); node.className = 'line'; linesEl.appendChild(node); }
       const line = a + i;
-      if (line >= b) { if (lineKeys[i] !== '') { node.textContent = ''; lineKeys[i] = ''; } continue; }
-      const r = ms.line(line), key = line + ':' + ms.slice(r.start, r.end);
+      if (line >= b) { if (lineKeys[i] !== '') { node.textContent = ''; delete node.dataset.margin; lineKeys[i] = ''; } continue; }
+      // A paragraph gets a new layout id whenever it changes or switches between typed and shown form.
+      const r = ms.line(line), key = line + ':' + ms.layoutId(r.para) + ':' + r.index;
       if (key === lineKeys[i]) continue;
       lineKeys[i] = key;
       node.style.top = PAD + line * LH + 'px';
-      node.style.left = PADL + 'px';
+      node.style.left = PADL + r.startCol * CW + 'px';
       drawLine(node, line);
     }
   }
@@ -652,7 +672,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
         const r = ms.line(line);
         const a = Math.max(from, r.start), b = Math.min(to, r.end);
         if (b < a || (b === a && to <= r.end)) continue;
-        const colA = a === r.start ? 0 : ms.posOf(a).col;
+        const colA = a === r.start ? r.startCol : ms.posOf(a).col;
         let colB = b === r.end ? Math.min(r.endCol, COLS) : ms.posOf(b).col;
         if (to > r.end && r.last) colB += .6;   // the line break is selected too
         const d = doc.createElement('div'); d.className = cls;

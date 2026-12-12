@@ -131,6 +131,28 @@ check('Undo removes the composed text', (await text()) === 'Text ');
   check('Page Down moves a page', (await ev(() => document.querySelector('#sheet').dataset.page)) === '2');
 }
 
+// ---- Markdown: typed form off the typing paragraph, as typed on it
+{
+  await fresh('# Title\n\nSee [[Chapter 2|the storm]] and **bold** text.\n\nLast line');
+  const lineText = (needle) => ev((n) => [...document.querySelectorAll('#lines .line')].map((l) => l.textContent).find((t) => t.includes(n)) || '', needle);
+  check('Links show their label off the typing paragraph', (await lineText('storm')) === 'See the storm and bold text.', JSON.stringify(await lineText('storm')));
+  check('Heading marks move to the margin', await ev(() => [...document.querySelectorAll('#lines .line')].some((l) => l.dataset.margin === '#' && l.textContent === 'Title')));
+  check('Styles are drawn', await ev(() => !!document.querySelector('#lines .md-link') && !!document.querySelector('#lines .md-strong') && !!document.querySelector('#lines .md-h1')));
+  await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp');
+  check('The typing paragraph shows its Markdown', (await lineText('storm')) === 'See [[Chapter 2|the storm]] and **bold** text.', JSON.stringify(await lineText('storm')));
+  await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown');
+  check('Leaving it returns it to typed form', (await lineText('storm')) === 'See the storm and bold text.');
+  const at = await ev(() => {
+    const line = [...document.querySelectorAll('#lines .line')].find((l) => l.textContent.includes('storm'));
+    const r = line.querySelector('.md-link').getBoundingClientRect();
+    return { x: r.left + 4, y: r.top + r.height / 2 };
+  });
+  await p.mouse.click(at.x, at.y); await wait(50);
+  const off = await ev(() => typist.selection().head);
+  check('Clicking a word in typed form puts the caret on that word', off === '# Title\n\nSee [[Chapter 2|'.length, String(off));
+  check('and shows the paragraph as typed', (await lineText('storm')).includes('[[Chapter 2|'));
+}
+
 // ---- typing speed on a 100-page note (the milestone's target: under 16 ms a key)
 {
   const para = 'The quick brown fox jumps over the lazy dog while the typist keeps a steady rhythm on the keys. ';

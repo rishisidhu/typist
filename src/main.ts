@@ -1,4 +1,4 @@
-import { Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
+import { Notice, Plugin, TFile, WorkspaceLeaf, type ViewState } from 'obsidian';
 import type { Settings } from './surface/surface.js';
 import { ICON, TypistView, VIEW_TYPE } from './view';
 
@@ -10,6 +10,8 @@ export default class TypistPlugin extends Plugin {
   /** Per tab: manuscripts to return to with Cmd+[, and the caret to restore when one loads. */
   private manuscripts = new WeakMap<WorkspaceLeaf, Manuscript[]>();
   pendingSelection = new WeakMap<WorkspaceLeaf, { anchor: number; head: number } | null>();
+  /** Tabs being returned to the normal editor on purpose. */
+  private leaving = new WeakSet<WorkspaceLeaf>();
 
   pushManuscript(leaf: WorkspaceLeaf, m: Manuscript): void {
     const list = this.manuscripts.get(leaf) ?? [];
@@ -25,6 +27,22 @@ export default class TypistPlugin extends Plugin {
     this.settings = (await this.loadData()) ?? {};
 
     this.registerView(VIEW_TYPE, (leaf) => new TypistView(leaf, this));
+
+    // A tab showing Typist keeps showing Typist: a note opened in it from the file list, a link,
+    // search or quick switcher loads into the machine instead of the normal editor.
+    // "Back to editor" (or the ribbon button) is the way out.
+    const proto = WorkspaceLeaf.prototype;
+    const original = proto.setViewState;
+    const plugin = this;
+    proto.setViewState = function (this: WorkspaceLeaf, state: ViewState, eState?: unknown) {
+      const file = state?.state?.file;
+      if (state?.type === 'markdown' && this.view instanceof TypistView && !plugin.leaving.has(this)
+        && typeof file === 'string' && file.endsWith('.md')) {
+        state = { ...state, type: VIEW_TYPE, state: { file } };
+      }
+      return original.call(this, state, eState);
+    };
+    this.register(() => { proto.setViewState = original; });
 
     this.addRibbonIcon(ICON, 'Open in Typist', () => {
       const view = this.app.workspace.getActiveViewOfType(TypistView);
@@ -118,6 +136,11 @@ export default class TypistPlugin extends Plugin {
     if (!(view instanceof TypistView) || !view.file) return;
     const path = view.file.path;
     await view.save();
-    await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source' }, active: true });
+    this.leaving.add(leaf);
+    try {
+      await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source' }, active: true });
+    } finally {
+      this.leaving.delete(leaf);
+    }
   }
 }

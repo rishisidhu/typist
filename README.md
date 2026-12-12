@@ -43,6 +43,12 @@ typist would mark it: links show only their text, underlined; `*emphasis*` is un
 with the `#` marks in the left margin; quotes are indented five columns; list items hang under
 their text; `---` is typed across the page. The note itself is never changed.
 
+## Switching notes
+
+A tab showing Typist stays in Typist: open another note in it (from the file list, search, the
+quick switcher or a link elsewhere) and it loads into the machine. **Back to editor**, or the
+ribbon button, returns the tab to Obsidian's editor.
+
 ## Links
 
 Click a link that is shown in typed form and the note appears on the copy holder beside the

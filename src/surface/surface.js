@@ -247,7 +247,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     g.gain.exponentialRampToValueAtTime(.0005, t + dur);
     s.connect(f).connect(g).connect(dry); s.start(t, Math.random() * .8); s.stop(t + dur + .02);
   }
-  /** A short ringing metal partial (type slug / bell). */
+  /** A short ringing metal partial (type slug, vanishing ink). */
   function ring(t, freq, dur, gain) {
     const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
     const g = ac.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0005, t + dur);
@@ -271,8 +271,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       hit(t + .18, .05, 1700, 3, .8); hit(t + .18, .008, 6000, .7, .4, 'highpass'); },
     ratchet() { if (!audio()) return; const t = ac.currentTime;
       hit(t, .007, 4200, 6, .25); hit(t + .028, .007, 3900, 6, .18); },
-    bell() { if (!audio()) return; const t = ac.currentTime;
-      ring(t, 2093, 1.3, .14); ring(t, 5240, .5, .03); ring(t, 3140, .7, .05); },
     lamp() { if (!audio()) return; const t = ac.currentTime;
       hit(t, .006, 6000, .7, .4, 'highpass'); hit(t, .02, 2400, 3, .5); },
     shimmer() { if (!audio()) return; const t = ac.currentTime;
@@ -818,7 +816,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /* ---------------- editing ----------------
      Every change goes through edit(): the model changes first and the page is redrawn at once;
      effects are drawn afterwards in overlay layers. */
-  let bellLine = -1, composing = false, composition = null;
+  let composing = false, composition = null;
 
   /** Keep the hidden input holding the selected text, so the system's copy and cut find it. */
   function syncInput() {
@@ -872,7 +870,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       const c = ms.boxes(ms.prevBoundary(end), end).map(px)[0];
       if (c && c.ch.trim() !== '') {
         strike(c); busy = true;
-        if (c.left + c.width > PADL + (COLS - 6) * CW && c.line !== bellLine) { bellLine = c.line; sfx.bell(); }
       }
     }
     if (!ms.length) memory.innerHTML = '';
@@ -981,7 +978,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /* ---------------- the mouse: click, drag, double-click a word, triple-click a paragraph ---------------- */
   let dragUnit = 'char', dragOrigin = [0, 0];
   /** The caret offset under the pointer, on the current page. */
-  function hit(e) {
+  function offsetAtPointer(e) {
     const r = page.getBoundingClientRect();
     const [a, b] = pages[curPage];
     const line = Math.max(a, Math.min(b - 1, Math.floor((e.clientY - r.top + scrollY - PAD) / LH)));
@@ -998,7 +995,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     focusInput();
     if (pasting) flushPaste();
     mouseDown = true;
-    const o = hit(e);
+    const o = offsetAtPointer(e);
     if (e.detail === 2 || e.detail >= 3) {
       dragUnit = e.detail === 2 ? 'word' : 'para';
       dragOrigin = dragUnit === 'word' ? ms.wordAt(o) : ms.paraRange(o);
@@ -1008,7 +1005,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (e.shiftKey) setSel(sel.anchor, o); else setSel(o);
     }
   });
-  on(win, 'mousemove', (e) => { if (mouseDown) dragTo(hit(e)); });
+  on(win, 'mousemove', (e) => { if (mouseDown) dragTo(offsetAtPointer(e)); });
   // the clicked line rolls onto the roller once the button is released
   on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
 
@@ -1111,7 +1108,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       else if (word) go(back ? ms.wordLeft(h) : ms.wordRight(h));
       else if (!shift && a !== b) go(back ? a : b);
       else go(back ? ms.prevBoundary(h) : ms.nextBoundary(h));
-      sfx.ratchet();
       return true;
     }
     if (k === 'ArrowUp' || k === 'ArrowDown') {
@@ -1126,7 +1122,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
         const line = here.line + (up ? -1 : 1);
         go(line < 0 ? 0 : line >= ms.lineCount ? ms.length : ms.offsetAt(line, goalCol), { keepGoal: true });
       }
-      sfx.ratchet();
       return true;
     }
     if (k === 'PageUp' || k === 'PageDown') {

@@ -11,18 +11,18 @@ test('short paragraphs are one line', () => {
   assert.deepEqual(layoutParagraph('').ends, [0]);
 });
 
-test('long paragraphs wrap after a space, within 62 columns', () => {
+test('a letter that passes the margin starts the next line; the word is not moved', () => {
   const s = words(40);
   const L = layoutParagraph(s);
   assert.ok(L.lines.length > 1);
   for (let i = 1; i < L.lines.length; i++) {
-    assert.equal(s[L.lines[i] - 1], ' ', 'each line after the first starts after a space');
-    assert.notEqual(s[L.lines[i]], ' ');
+    assert.notEqual(s[L.lines[i]], ' ', 'a line never starts with a space');
+    assert.ok(L.lines[i] - L.lines[i - 1] >= COLS, 'each line is filled to the margin');
+    assert.ok(s.slice(L.lines[i - 1], L.lines[i]).trimEnd().length <= COLS);
   }
-  for (let i = 0; i < L.lines.length; i++) {
-    const end = i + 1 < L.lines.length ? L.lines[i + 1] : s.length;
-    assert.ok(s.slice(L.lines[i], end).trimEnd().length <= COLS);
-  }
+  const second = (t) => t.slice(layoutParagraph(t).lines[1]);
+  assert.equal(second('a'.repeat(61) + ' word'), 'word');   // the space hangs, the word starts the line
+  assert.equal(second('a'.repeat(60) + ' word'), 'ord');    // "w" fits at the margin, the rest follows
 });
 
 test('a word longer than the line breaks at the margin', () => {

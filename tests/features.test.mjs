@@ -29,6 +29,12 @@ const combo = async (mods, code) => { for (const m of mods) await p.keyboard.dow
 const text = () => ev(() => typist.text());
 const scrolled = () => ev(() => -parseFloat(document.querySelector('#textIn').style.transform.slice(11)));
 const lineNow = () => ev(() => typist.text().slice(0, typist.selection().head).split('\n').length);
+// Count the noise bursts each sound is made of, so a silent machine fails the check.
+await p.evaluateOnNewDocument(() => {
+  window.__bursts = 0;
+  const make = BaseAudioContext.prototype.createBufferSource;
+  BaseAudioContext.prototype.createBufferSource = function () { window.__bursts++; return make.call(this); };
+});
 await p.goto(`${BASE}/blank`, { waitUntil: 'load' }).catch(() => {});
 await ev(() => localStorage.clear());
 await p.goto(BASE + '/', { waitUntil: 'networkidle0' }); await wait(500);
@@ -40,6 +46,7 @@ const strike = await ev(() => ({ bar: document.querySelector('#typebar').getAnim
 await p.keyboard.up('KeyH'); await wait(200);
 check('Typebar tap on keystroke', strike.bar > 0); check('Impact stamp on letter', strike.stamp > 0); check('On-screen key goes down', strike.key > 0);
 check('Type guide moves with cursor', (await ev(() => document.querySelector('#tguide').style.transform)) !== g0);
+check('Each key makes its sound', (await ev(() => window.__bursts)) >= 4, `${await ev(() => window.__bursts)} noise bursts`);
 await p.keyboard.type('eavier than ever before', { delay: 10 }); await wait(300);
 
 // 2 correction fluid

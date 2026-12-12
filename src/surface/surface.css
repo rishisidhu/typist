@@ -54,7 +54,7 @@
 /* Pool of light on the typing line (focus lamp). */
 #pool {
   position: absolute; left: 50%; top: var(--pool-y); translate: -50% -50%;
-  width: min(calc(var(--spread) * .95 * var(--bu)), 1600px); height: 62cqh;
+  width: min(calc(var(--spread) * .95 * var(--bu)), 1600px); height: calc(var(--pool-ry) * 1.3);
   mix-blend-mode: screen; opacity: var(--cone); transition: opacity .5s;
   background: radial-gradient(ellipse 48% 48% at 50% 50%,
     rgba(255,238,204,1) 0%, rgba(255,226,182,.75) 32%, rgba(255,210,156,.32) 62%, rgba(255,200,140,0) 100%);
@@ -190,6 +190,10 @@
 .typist.machine-paper #page { width: 100cqw; }
 .typist.machine-paper #sheet { box-shadow: none; border-radius: 0; }
 .typist.machine-paper #hint, .typist.machine-paper #toast { color: rgba(38,34,29,.55); }
+/* Paper only: the typing line is near the bottom edge, so the shortcut row moves to the top right,
+   clear of the text and the lamp. */
+.typist.machine-paper #hint, .typist.machine-paper #toast { top: 18px; bottom: auto; left: auto; right: 22px; translate: none; }
+.typist.machine-paper #toast { top: 40px; }
 /* Roller only: the bar is the bottom edge, so hints sit on the bar itself. */
 .typist.machine-roller #hint, .typist.machine-roller #toast { bottom: 5px; }
 .typist.machine-paper #hint span:hover { color: rgba(38,34,29,.9); }
@@ -268,14 +272,19 @@
   /* Darkness everywhere except under the lamp and in the pool of light on the typing line. */
   -webkit-mask-image:
     radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100cqh at 50% -4cqh, transparent 22%, #000 100%),
-    radial-gradient(calc(var(--spread) * .42 * var(--bu)) 48cqh at 50% var(--pool-y), transparent 30%, #000 100%);
+    radial-gradient(calc(var(--spread) * var(--pool-rx) * var(--bu)) var(--pool-ry) at 50% var(--pool-y), transparent 30%, #000 100%);
   -webkit-mask-composite: source-in;
   mask-image:
     radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100cqh at 50% -4cqh, transparent 22%, #000 100%),
-    radial-gradient(calc(var(--spread) * .42 * var(--bu)) 48cqh at 50% var(--pool-y), transparent 30%, #000 100%);
+    radial-gradient(calc(var(--spread) * var(--pool-rx) * var(--bu)) var(--pool-ry) at 50% var(--pool-y), transparent 30%, #000 100%);
   mask-composite: intersect;
   transition: background .4s;
 }
+/* The pool of light on the typing line. Paper only puts the typing line at the bottom of the
+   screen, so there the pool reaches up the whole page; otherwise the text just typed would sit in
+   a dark band between the lamp's cone and the pool. */
+.typist { --pool-rx: .42; --pool-ry: 48cqh; }
+.typist.machine-paper { --pool-rx: .6; --pool-ry: 125cqh; }
 /* Spot vs wide: the wide lamp is a long tube that lights the page evenly. */
 .typist { --lamp-half: 43px; }
 .typist.lamp-wide { --lamp-half: min(40cqw, 620px); }

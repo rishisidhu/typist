@@ -24,47 +24,31 @@ export interface ParaLayout {
 }
 
 /**
- * Break a paragraph into lines the way the old textarea did (pre-wrap with break-word): wrap
- * after a run of spaces, spaces at the end of a line hang in the margin, and a word longer than
- * a line is broken where it reaches the margin. Wide characters may break on either side.
+ * Break a paragraph into lines the way a typewriter fills them: each character lands where it is
+ * struck, and a character that would pass the margin starts the next line on its own (words are
+ * never moved down whole). Spaces at the end of a line hang in the margin, so a line never starts
+ * with the space that ended the one before.
  */
 export function layoutParagraph(s: string, cols = COLS): ParaLayout {
   const ff: number[] = [];
   const lines = [0], ends: number[] = [];
   if (isPlainAscii(s)) {
-    let col = 0, ls = 0, brk = -1, afterSpace = false;
+    let col = 0;
     for (let i = 0; i < s.length; i++) {
-      if (s.charCodeAt(i) === 32) { afterSpace = true; col++; continue; }
-      if (afterSpace) { brk = i; afterSpace = false; }
-      if (col + 1 > cols && col > 0) {
-        const ns = brk > ls ? brk : i;
-        ends.push(ns - ls); lines.push(ns); col = i - ns; ls = ns;
-      }
+      if (s.charCodeAt(i) !== 32 && col >= cols) { ends.push(col); lines.push(i); col = 0; }
       col++;
     }
     ends.push(col);
     return { lines, ends, ff, cs: null, x: null };
   }
   const cs = clusterStarts(s), n = cs.length - 1, x = new Array<number>(n + 1);
-  let col = 0, lsK = 0, brkK = -1, pending = false;
+  let col = 0;
   for (let k = 0; k < n; k++) {
     const c = s.slice(cs[k], cs[k + 1]);
-    if (c === '\t' || isSpace(c)) {
-      x[k] = col; col += c === '\t' ? TAB - (col % TAB) : clusterWidth(c);
-      pending = true; continue;
-    }
+    if (c === '\t' || isSpace(c)) { x[k] = col; col += c === '\t' ? TAB - (col % TAB) : clusterWidth(c); continue; }
     const w = clusterWidth(c);
-    if (w === 0) { x[k] = col; continue; }
-    if (pending || w === 2) { brkK = k; pending = false; }
-    if (col + w > cols && col > 0) {
-      const nsK = brkK > lsK ? brkK : k;
-      const shift = x[nsK] ?? col;
-      ends.push(shift); lines.push(cs[nsK]); lsK = nsK;
-      for (let j = nsK; j < k; j++) x[j] -= shift;
-      col -= shift;
-    }
+    if (w > 0 && col + w > cols && col > 0) { ends.push(col); lines.push(cs[k]); col = 0; }
     x[k] = col; col += w;
-    if (w === 2) pending = true;
   }
   x[n] = col; ends.push(col);
   for (let i = s.indexOf('\f'); i !== -1; i = s.indexOf('\f', i + 1)) {

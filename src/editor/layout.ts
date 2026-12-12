@@ -276,6 +276,20 @@ export class Doc {
     return best;
   }
 
+  /** The visible character under column `col` of `line` (not a caret position), or -1 if there is none. */
+  charAt(line: number, col: number): number {
+    if (line < 0 || line >= this.lineCount) return -1;
+    const r = this.line(line);
+    for (const b of this.boxes(r.start, r.end)) if (b.width && b.col <= col && col < b.col + b.width) return b.offset;
+    return -1;
+  }
+  /** The link covering `offset`, as written in the note ("Note#Heading" or a web address), or null. */
+  linkAt(offset: number): string | null {
+    const p = this.paraAt(offset), o = offset - this.paraStart(p);
+    const m = this.style(p).marks.find((x) => x.mark === 'link' && x.from <= o && o < x.to);
+    return m?.target ?? null;
+  }
+
   /** The characters in [a, b) with their positions, one entry per cluster. */
   boxes(a: number, b: number): CharBox[] {
     const out: CharBox[] = [];

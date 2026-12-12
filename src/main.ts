@@ -2,8 +2,24 @@ import { Notice, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import type { Settings } from './surface/surface.js';
 import { ICON, TypistView, VIEW_TYPE } from './view';
 
+/** A manuscript that was in the machine before "Type on this". */
+interface Manuscript { path: string; selection: { anchor: number; head: number } | null }
+
 export default class TypistPlugin extends Plugin {
   settings: Settings = {};
+  /** Per tab: manuscripts to return to with Cmd+[, and the caret to restore when one loads. */
+  private manuscripts = new WeakMap<WorkspaceLeaf, Manuscript[]>();
+  pendingSelection = new WeakMap<WorkspaceLeaf, { anchor: number; head: number } | null>();
+
+  pushManuscript(leaf: WorkspaceLeaf, m: Manuscript): void {
+    const list = this.manuscripts.get(leaf) ?? [];
+    list.push(m);
+    if (list.length > 50) list.shift();
+    this.manuscripts.set(leaf, list);
+  }
+  popManuscript(leaf: WorkspaceLeaf): Manuscript | undefined {
+    return this.manuscripts.get(leaf)?.pop();
+  }
 
   async onload(): Promise<void> {
     this.settings = (await this.loadData()) ?? {};
@@ -43,6 +59,7 @@ export default class TypistPlugin extends Plugin {
       ['show-settings', 'Show settings', (v) => v.surface?.toggleSettings()],
       ['new-page', 'New page', (v) => v.surface?.newPage()],
       ['toggle-eraser', 'Switch eraser', (v) => v.surface?.toggleEraser()],
+      ['previous-manuscript', 'Back to previous manuscript', (v) => { void v.back(); }],
     ];
     for (const [id, name, run] of actions) {
       this.addCommand({

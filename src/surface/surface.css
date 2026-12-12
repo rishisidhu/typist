@@ -81,17 +81,61 @@
 #text .line { position: absolute; white-space: pre; height: var(--lh); line-height: var(--lh); }
 #text .cell { display: inline-block; text-align: center; overflow: visible; }
 /* Markdown in typed form: underlining and striking twice, as a typist would. */
-#text .md-em, #text .md-link, #text .md-h1, #text .md-h2 {
+.typist .md-em, .typist .md-link, .typist .md-h1, .typist .md-h2 {
   text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em;
 }
-#text .md-h1 { text-transform: uppercase; }
-#text .md-strong { color: var(--ink-strong); text-shadow: .55px 0 0 currentColor, 0 0 .5px rgba(38,34,29,.65); }
-#text .md-strike { text-decoration: line-through; text-decoration-thickness: 1px; }
+.typist .md-h1 { text-transform: uppercase; }
+.typist .md-strong { color: var(--ink-strong); text-shadow: .55px 0 0 currentColor, 0 0 .5px rgba(38,34,29,.65); }
+.typist .md-strike { text-decoration: line-through; text-decoration-thickness: 1px; }
 /* A heading's # marks, faint in the left margin. */
 #text .line[data-margin]::before {
   content: attr(data-margin); position: absolute; right: 100%; margin-right: 1.5ch;
   color: rgba(38,34,29,.3); text-shadow: none;
 }
+#text.over-link, #holder.over-link .hbody { cursor: pointer; }
+
+/* ---------- the copy holder: a linked note on a stand beside the machine ---------- */
+#holder {
+  --hfs: 12px; --hlh: 19px;
+  position: absolute; z-index: 6; top: 7cqh; right: 3cqw; pointer-events: none;
+  opacity: 0; translate: 24px 0; transition: opacity .25s ease, translate .35s cubic-bezier(.2,.8,.3,1);
+  perspective: 1600px;
+}
+#holder.open { opacity: 1; translate: 0 0; pointer-events: auto; }
+#holder.open.dim { opacity: .1; pointer-events: none; transition: opacity .15s ease; }
+.hsheet {
+  --edges: ;
+  width: calc(var(--hfs) * .6 * 74); padding: calc(var(--hlh) * 1.2) 0 calc(var(--hlh) * .8);
+  font-family: var(--font); font-size: var(--hfs); color: var(--ink);
+  box-shadow: var(--edges) 0 18px 40px rgba(0,0,0,.45), 0 2px 5px rgba(0,0,0,.25);
+  border-radius: 1px;
+}
+/* Beside the machine the stand faces the writer, turned towards the machine. */
+#holder.beside .hsheet { transform: rotateY(-13deg); transform-origin: 100% 50%; }
+.hhead {
+  display: flex; justify-content: space-between; padding: 0 calc(var(--hfs) * .6 * 6) calc(var(--hlh) * .6);
+  font: 500 10px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .16em;
+  text-transform: uppercase; color: rgba(38,34,29,.45);
+}
+.htitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 1em; }
+.hbody { height: calc(var(--hlh) * 40); overflow: hidden; text-shadow: 0 0 .4px rgba(38,34,29,.6); }
+.hbody.empty, .hbody.image {
+  display: grid; place-items: center; height: calc(var(--hlh) * 14); padding: 0 calc(var(--hfs) * .6 * 6);
+  color: rgba(38,34,29,.6); text-align: center; font-size: max(13px, var(--hfs));
+}
+.hbody.image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.hline { position: relative; height: var(--hlh); line-height: var(--hlh); white-space: pre; }
+.hline[data-margin]::before { content: attr(data-margin); position: absolute; left: 2ch; color: rgba(38,34,29,.3); }
+.hline.target { animation: target 2.4s ease-out; }
+@keyframes target { from { background: rgba(240,200,110,.45); } to { background: transparent; } }
+.hfoot { display: flex; gap: 1.6em; padding: calc(var(--hlh) * .6) calc(var(--hfs) * .6 * 6) 0; }
+.hfoot button {
+  all: unset; cursor: pointer; font: 500 10px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
+  letter-spacing: .16em; text-transform: uppercase; color: rgba(38,34,29,.55);
+}
+.hfoot button:hover { color: rgba(38,34,29,.95); }
+.hfoot button:first-child { color: rgba(38,34,29,.8); }
+
 #text .probe { position: absolute; visibility: hidden; white-space: pre; left: -99999px; top: 0; }
 #selLayer > div { position: absolute; height: var(--lh); }
 #selLayer .sel { background: rgba(176,138,62,.16); }

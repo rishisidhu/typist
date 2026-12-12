@@ -26,7 +26,7 @@ await p.setContent(`<!doctype html><html><body style="margin:0">
 </body></html>`);
 await p.addScriptTag({ content: fs.readFileSync(path.join(dist, 'surface.js'), 'utf8') });
 await ev((note) => {
-  window.hostLog = { saves: [], settings: 0, exits: 0, docKeys: [] };
+  window.hostLog = { saves: [], settings: 0, exits: 0, docKeys: [], links: [] };
   // Keys that reach the document are the ones Obsidian would see.
   document.addEventListener('keydown', (e) => window.hostLog.docKeys.push((e.metaKey ? 'Meta+' : '') + e.key));
   window.surface = TypistSurface.createSurface({
@@ -36,6 +36,14 @@ await ev((note) => {
       save: (md) => window.hostLog.saves.push(md),
       saveSettings: () => { window.hostLog.settings++; },
       exit: () => { window.hostLog.exits++; },
+      openLink: async (t) => (t === 'Missing'
+        ? { kind: 'missing', title: t, target: t }
+        : { kind: 'note', title: t.split('#')[0], target: t, subpath: t.includes('#') ? '#' + t.split('#')[1] : undefined,
+            markdown: '# ' + t + '\n\nSee [[Other]].\n\n' + Array.from({ length: 50 }, (_, i) => 'Row ' + i).join('\n') + '\n## Late\nend' }),
+      createNote: async (t) => { window.hostLog.links.push('create:' + t); return { kind: 'note', title: t, target: t, markdown: '' }; },
+      typeOn: (t) => window.hostLog.links.push('typeOn:' + t),
+      openInTab: (t) => window.hostLog.links.push('tab:' + t),
+      openExternal: (u) => window.hostLog.links.push('web:' + u),
     },
   });
   window.q = (s) => document.getElementById('pane').shadowRoot.querySelector(s);
@@ -108,6 +116,49 @@ check('Wheel over the page turns the roller', await wheel('page'));
 await ev(() => { document.getElementById('pane').style.width = '560px'; }); await wait(300);
 const narrow = await ev(() => { const r = q('#page').getBoundingClientRect(); return r.width; });
 check('Narrower pane shrinks the page to fit', narrow <= 560, `page ${narrow.toFixed(0)}px`);
+
+// Links: the copy holder
+{
+  await ev((w) => { document.getElementById('pane').style.width = w + 'px'; }, PANE.width); await wait(200);
+  await ev(() => { surface.load('Intro [[Chapter 2|the storm]], [[Missing]], [[Chapter 2#Late|late]] and [site](https://example.com).\n\nTyping here'); surface.focus(); });
+  await wait(200);
+  const linkPos = (label) => ev((label) => {
+    const el = [...q('#lines').querySelectorAll('.md-link')].find((x) => x.textContent === label);
+    const r = el.getBoundingClientRect(); return [r.left + 4, r.top + r.height / 2];
+  }, label);
+  const before = await ev(() => surface.selection().head);
+  let [x, y] = await linkPos('the storm');
+  await p.mouse.click(x, y); await wait(400);
+  check('Clicking a link opens the note on the copy holder', await ev(() => q('#holder').classList.contains('open') && q('.htitle').textContent === 'Chapter 2'));
+  check('The page and caret stay as they were', (await ev(() => surface.selection().head)) === before && (await ev(() => q('#input') === q('#input').getRootNode().activeElement)));
+  check('The holder shows the page count', (await ev(() => q('.hpp').textContent)) === '1 / 2 pp');
+  await ev(() => q('#holder').dispatchEvent(new WheelEvent('wheel', { deltaY: 200, bubbles: true, cancelable: true })));
+  check('Scrolling over the holder turns its pages', (await ev(() => q('.hpp').textContent)) === '2 / 2 pp');
+  await p.keyboard.type('x'); await wait(50);
+  check('Typing carries on while it is open', (await ev(() => surface.text())).endsWith('Typing herex') && await ev(() => q('#holder').classList.contains('open')));
+  await p.keyboard.press('Backspace');
+  await ev(() => [...q('#holder .hfoot').querySelectorAll('button')].find((b) => b.textContent === 'Type on this').click());
+  check('"Type on this" asks the host to switch manuscripts', (await ev(() => hostLog.links)).includes('typeOn:Chapter 2'));
+  [x, y] = await linkPos('late');
+  await p.mouse.click(x, y); await wait(400);
+  check('A heading link opens the holder at that heading', await ev(() => !!q('.hline.target') && q('.hline.target').textContent === 'Late'));
+  await p.keyboard.press('Escape'); await wait(100);
+  check('Esc puts the holder down without leaving Typist', !(await ev(() => q('#holder').classList.contains('open'))) && (await ev(() => hostLog.exits)) === 1);
+  [x, y] = await linkPos('Missing');
+  await p.mouse.click(x, y); await wait(400);
+  check('A missing note shows a card, creating nothing', (await ev(() => q('.hbody').textContent)).includes('No note called') && !(await ev(() => hostLog.links.some((l) => l.startsWith('create')))));
+  await ev(() => [...q('#holder .hfoot').querySelectorAll('button')].find((b) => b.textContent === 'Create note').click()); await wait(200);
+  check('"Create note" creates it', (await ev(() => hostLog.links)).includes('create:Missing'));
+  [x, y] = await linkPos('the storm');
+  await p.keyboard.down('Alt'); await p.mouse.click(x, y); await p.keyboard.up('Alt'); await wait(100);
+  check('Option-click opens an ordinary tab', (await ev(() => hostLog.links)).includes('tab:Chapter 2'));
+  [x, y] = await linkPos('site');
+  await p.mouse.click(x, y); await wait(100);
+  check('A web link opens in the browser', (await ev(() => hostLog.links)).includes('web:https://example.com'));
+  const plain = await ev(() => { const l = [...q('#lines').querySelectorAll('.line')].find((n) => n.textContent.startsWith('Intro')); const r = l.getBoundingClientRect(); return [r.left + 6, r.top + r.height / 2]; });
+  await p.mouse.click(plain[0], plain[1]); await wait(100);
+  check('Clicking text elsewhere puts the holder down and places the caret', !(await ev(() => q('#holder').classList.contains('open'))) && (await ev(() => surface.selection().head)) <= 1);
+}
 
 // Tear-down
 await ev(() => { hostLog.saves = []; surface.focus(); });

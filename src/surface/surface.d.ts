@@ -1,5 +1,20 @@
 export type Settings = Record<string, unknown>;
 
+/** A linked note or file, as the copy holder shows it. */
+export interface LinkedNote {
+  kind: 'note' | 'image' | 'missing' | 'other';
+  /** The note's name, or the link as written for a missing note. */
+  title: string;
+  /** The link as written (without any |label), passed back to createNote, typeOn and openInTab. */
+  target: string;
+  /** The note's Markdown. */
+  markdown?: string;
+  /** "#Heading" or "#^block" from the link, if any. */
+  subpath?: string;
+  /** Address of an image. */
+  src?: string;
+}
+
 export interface SurfaceHost {
   /** Initial note, or null until `load()` is called. */
   markdown?: string | null;
@@ -9,6 +24,16 @@ export interface SurfaceHost {
   save?(markdown: string): void;
   saveSettings?(settings: Settings): void;
   exit?(): void;
+  /** Look up a link for the copy holder. Without it, links to notes do nothing. */
+  openLink?(target: string): Promise<LinkedNote>;
+  /** Create the note a link points at, then describe it. */
+  createNote?(target: string): Promise<LinkedNote>;
+  /** Put the linked note in the machine instead of the current one. */
+  typeOn?(target: string): void;
+  /** Open the linked note in an ordinary tab. */
+  openInTab?(target: string): void;
+  /** Open a web address (defaults to window.open). */
+  openExternal?(url: string): void;
 }
 
 export interface Surface {

@@ -144,12 +144,16 @@ check('Undo removes the composed text', (await text()) === 'Text ');
   check('Leaving it returns it to typed form', (await lineText('storm')) === 'See the storm and bold text.');
   const at = await ev(() => {
     const line = [...document.querySelectorAll('#lines .line')].find((l) => l.textContent.includes('storm'));
-    const r = line.querySelector('.md-link').getBoundingClientRect();
-    return { x: r.left + 4, y: r.top + r.height / 2 };
+    const at = (sel) => { const r = line.querySelector(sel).getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; };
+    return { link: at('.md-link'), bold: at('.md-strong') };
   });
-  await p.mouse.click(at.x, at.y); await wait(50);
+  const head0 = await ev(() => typist.selection().head);
+  await p.mouse.click(at.link.x, at.link.y); await wait(50);
+  check('Clicking a link does not move the caret (outside Obsidian it says so)', (await ev(() => typist.selection().head)) === head0
+    && (await ev(() => document.querySelector('#toast').textContent)) === 'Linked notes open inside Obsidian');
+  await p.mouse.click(at.bold.x, at.bold.y); await wait(50);
   const off = await ev(() => typist.selection().head);
-  check('Clicking a word in typed form puts the caret on that word', off === '# Title\n\nSee [[Chapter 2|'.length, String(off));
+  check('Clicking a word in typed form puts the caret on that word', off === '# Title\n\nSee [[Chapter 2|the storm]] and **'.length, String(off));
   check('and shows the paragraph as typed', (await lineText('storm')).includes('[[Chapter 2|'));
 }
 

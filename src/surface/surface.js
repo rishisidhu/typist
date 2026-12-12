@@ -195,6 +195,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     renderSizer();
     if (master) master.gain.value = S.volume;
     lineKeys.fill(null);   // geometry changed: draw every line again
+    if (held) { const pg = held.page; showHeld(held.info); if (held.doc) { held.page = Math.min(pg, held.pages.length - 1); drawHeld(); } }
     layoutSheet();
     updateCaret({ instant: true });
   }
@@ -618,18 +619,19 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     for (const m of marks) if (m.from <= o && o < m.to) cls += (cls ? ' ' : '') + 'md-' + m.mark;
     return cls;
   }
-  function drawLine(node, line) {
-    const r = ms.line(line), t = ms.slice(r.start, r.end);
-    const st = ms.style(r.para), live = r.para === ms.live;
+  /** Draw `line` of document `d` into `node`; `cw` is the column width (the copy holder's type is smaller). */
+  function drawLine(node, line, d = ms, cw = CW) {
+    const r = d.line(line), t = d.slice(r.start, r.end);
+    const st = d.style(r.para), live = r.para === d.live;
     // Off the typing paragraph a heading's # marks sit in the left margin, and a rule is typed across the page.
     if (!live && st.level && r.index === 0) node.dataset.margin = '#'.repeat(st.level); else delete node.dataset.margin;
     if (!live && st.block === 'rule') { node.textContent = '-'.repeat(COLS); return; }
     if (!st.marks.length && (live || !st.hidden.length) && PLAIN_RE.test(t)) { node.textContent = t; return; }
     node.textContent = '';
-    const ps = ms.paraStart(r.para);
+    const ps = d.paraStart(r.para);
     let box = node, boxCls = '', run = '';
     const flush = () => { if (run) { box.appendChild(doc.createTextNode(run)); run = ''; } };
-    for (const b of ms.boxes(r.start, r.end)) {
+    for (const b of d.boxes(r.start, r.end)) {
       if (!b.width) continue;   // hidden markers, page breaks and other zero-width characters
       const cls = st.marks.length ? marksAt(st.marks, b.offset - ps) : '';
       if (cls !== boxCls) {
@@ -639,7 +641,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (b.ch.length === 1 && PLAIN_RE.test(b.ch)) { run += b.ch; continue; }
       flush();
       const span = doc.createElement('span');
-      span.className = 'cell'; span.style.width = b.width * CW + 'px';
+      span.className = 'cell'; span.style.width = b.width * cw + 'px';
       if (b.ch !== '\t') span.textContent = b.ch;
       box.appendChild(span);
     }
@@ -1009,11 +1011,24 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const [a, b] = dragUnit === 'word' ? ms.wordAt(o) : ms.paraRange(o);
     if (o < dragOrigin[0]) setSel(dragOrigin[1], a); else setSel(dragOrigin[0], Math.max(b, dragOrigin[1]));
   }
+  /** The link under the pointer, if it is shown in typed form (on the typing paragraph a click edits it). */
+  function linkAtPointer(e) {
+    const r = page.getBoundingClientRect();
+    const [a, b] = pages[curPage];
+    const line = Math.floor((e.clientY - r.top + scrollY - PAD) / LH);
+    if (line < a || line >= b) return null;
+    const o = ms.charAt(line, (e.clientX - r.left - PADL) / CW);
+    if (o < 0 || ms.paraAt(o) === ms.live) return null;
+    return ms.linkAt(o);
+  }
   textLayer.addEventListener('mousedown', (e) => {
     if (e.button !== 0) { e.preventDefault(); focusInput(); return; }
     e.preventDefault();
     focusInput();
     if (pasting) flushPaste();
+    const link = e.detail === 1 && !e.shiftKey ? linkAtPointer(e) : null;
+    if (link) { followLink(link, e.altKey); return; }
+    if (holderOpen()) closeHolder();
     mouseDown = true;
     const o = offsetAtPointer(e);
     if (e.detail === 2 || e.detail >= 3) {
@@ -1026,8 +1041,181 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     }
   });
   on(win, 'mousemove', (e) => { if (mouseDown) dragTo(offsetAtPointer(e)); });
+  textLayer.addEventListener('mousemove', (e) => {
+    if (!mouseDown) textLayer.classList.toggle('over-link', !!linkAtPointer(e));
+  });
   // the clicked line rolls onto the roller once the button is released
   on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
+
+  /* ---------------- links and the copy holder ----------------
+     Clicking a link never replaces the pages in the machine: the linked note is put on the copy
+     holder, a stand beside the machine, and typing carries on. A note that does not exist yet
+     gets a blank card offering to create it. "Type on this" switches manuscripts deliberately
+     (the host keeps the way back), and Option-click opens the note in an ordinary tab. */
+  const holder = $('#holder'), hSheet = holder.querySelector('.hsheet'), hTitle = holder.querySelector('.htitle');
+  const hPp = holder.querySelector('.hpp'), hBody = holder.querySelector('.hbody'), hFoot = holder.querySelector('.hfoot');
+  const WEB_RE = /^[a-z][a-z0-9+.-]*:/i;
+  let held = null;   // { info, doc, page, pages, fs, cw, lh }
+  const holderOpen = () => holder.classList.contains('open');
+
+  async function followLink(target, inTab) {
+    if (WEB_RE.test(target)) { (host.openExternal ?? ((u) => win.open(u, '_blank')))(target); return; }
+    let t = target;
+    if (/%[0-9a-f]{2}/i.test(t)) { try { t = decodeURIComponent(t); } catch { /* keep as written */ } }
+    if (inTab) { host.openInTab?.(t); return; }
+    if (!host.openLink) { toast('Linked notes open inside Obsidian'); return; }
+    sfx.feed();
+    showHeld(await host.openLink(t));
+  }
+
+  function closeHolder() {
+    if (!holderOpen()) return;
+    holder.classList.remove('open');
+    held = null;
+  }
+
+  /** Geometry of the holder: beside the machine if there is room, otherwise a card over the right margin. */
+  function placeHolder() {
+    const pageR = page.getBoundingClientRect(), box = el.getBoundingClientRect();
+    const pageW = S.machine === 'paper' ? COLS * CW + 12 * CW : pageR.width;
+    const free = (W() - pageW) / 2 - 36;
+    // Beside the machine only if the type there can be at least 8px; otherwise a card over the page.
+    const beside = S.machine !== 'paper' && free >= 8 * COLS_WITH_MARGINS * CH_RATIO;
+    holder.classList.toggle('beside', beside);
+    const fsFor = (w) => w / (COLS_WITH_MARGINS * CH_RATIO);
+    const fs = Math.max(7, Math.min(FS * .78, fsFor(beside ? free : Math.min(W() * .46, 520)), (H() * .78) / ((PAGE_LINES + 7) * 1.6)));
+    holder.classList.remove('dim');
+    holder.style.setProperty('--hfs', fs + 'px');
+    holder.style.setProperty('--hlh', Math.round(fs * 1.6) + 'px');
+    void box;
+    return fs;
+  }
+
+  function showHeld(info) {
+    const fs = placeHolder();
+    const lh = Math.round(fs * 1.6);
+    holder.classList.add('open');
+    hTitle.textContent = info.title;
+    hFoot.textContent = '';
+    hBody.textContent = '';
+    hBody.className = 'hbody';
+    const button = (label, fn) => {
+      const x = doc.createElement('button'); x.textContent = label;
+      x.addEventListener('mousedown', (e) => e.preventDefault());   // focus stays on the page
+      x.addEventListener('click', fn); hFoot.appendChild(x);
+    };
+    held = { info, doc: null, page: 0, pages: [[0, 1]], fs, cw: 0, lh };
+    if (info.kind === 'note') {
+      held.doc = new Doc(parseNote(info.markdown || '').text);
+      held.pages = held.doc.pages();
+      held.cw = fs * CH_RATIO;
+      const line = info.subpath ? subpathLine(held.doc, info.subpath) : -1;
+      held.page = line >= 0 ? pageIndex(held.pages, line) : 0;
+      drawHeld(line);
+      button('Type on this', () => { closeHolder(); host.typeOn?.(info.target); });
+    } else if (info.kind === 'missing') {
+      hBody.classList.add('empty');
+      hBody.textContent = 'No note called “' + info.title + '” yet.';
+      hPp.textContent = '';
+      hSheet.style.setProperty('--edges', '');
+      button('Create note', async () => {
+        if (!host.createNote) return;
+        sfx.feed();
+        showHeld(await host.createNote(info.target));
+      });
+    } else if (info.kind === 'image') {
+      hPp.textContent = '';
+      hSheet.style.setProperty('--edges', '');
+      const img = doc.createElement('img'); img.src = info.src; img.alt = info.title;
+      hBody.classList.add('image'); hBody.appendChild(img);
+    } else {
+      hPp.textContent = '';
+      hSheet.style.setProperty('--edges', '');
+      hBody.classList.add('empty');
+      hBody.textContent = 'This file cannot be shown here.';
+    }
+    button('Open in a tab', () => { closeHolder(); host.openInTab?.(info.target); });
+    focusInput();
+  }
+
+  const pageIndex = (pgs, line) => { for (let i = pgs.length - 1; i > 0; i--) if (line >= pgs[i][0]) return i; return 0; };
+  /** The line a "#Heading" or "#^block" link points at, or -1. */
+  function subpathLine(d, subpath) {
+    const want = subpath.replace(/^#/, '');
+    const block = want.startsWith('^') ? want : null;
+    const norm = (x) => x.replace(/[#|^:%[\]]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    const heading = norm(want.split('#').pop());
+    for (let p = 0; p < d.paragraphCount; p++) {
+      const t = d.paraText(p);
+      const hit = block ? t.trimEnd().endsWith(' ' + block) || t.trim() === block
+        : /^#{1,6}\s/.test(t) && norm(t.replace(/^#+\s*/, '')) === heading;
+      if (hit) return d.posOf(d.paraStart(p)).line;
+    }
+    return -1;
+  }
+
+  function drawHeld(mark = -1) {
+    const h = held; if (!h || !h.doc) return;
+    const [a, b] = h.pages[h.page];
+    hBody.textContent = '';
+    for (let line = a; line < b; line++) {
+      const node = doc.createElement('div'); node.className = 'hline';
+      const r = h.doc.line(line);
+      node.style.paddingLeft = (6 + r.startCol) * h.cw + 'px';
+      drawLine(node, line, h.doc, h.cw);
+      if (line === mark) node.classList.add('target');
+      hBody.appendChild(node);
+    }
+    const n = h.pages.length;
+    hPp.textContent = n > 1 ? `${h.page + 1} / ${n} pp` : '1 p';
+    // The edges of the pages behind the front sheet, up to four.
+    const edges = [];
+    for (let i = 1; i <= Math.min(4, n - 1 - h.page); i++) edges.push(`${i * 3}px ${i * 3}px 0 -1px #e6dfd1`, `${i * 3}px ${i * 3}px 0 0 rgba(0,0,0,.14)`);
+    hSheet.style.setProperty('--edges', edges.length ? edges.join(', ') + ',' : '');
+  }
+  function turnHeld(dir) {
+    const h = held; if (!h || !h.doc) return;
+    const next = Math.max(0, Math.min(h.pages.length - 1, h.page + dir));
+    if (next === h.page) return;
+    h.page = next; drawHeld(); sfx.ratchet();
+  }
+
+  /** A card over the page fades while typing, so the line being typed stays visible, and returns on a pause. */
+  let dimTimer = 0;
+  function dimHolder() {
+    if (!holderOpen() || holder.classList.contains('beside')) return;
+    holder.classList.add('dim');
+    clearTimeout(dimTimer);
+    dimTimer = setTimeout(() => holder.classList.remove('dim'), 1400);
+  }
+
+  let holderWheel = 0;
+  holder.addEventListener('wheel', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    holderWheel += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+    if (Math.abs(holderWheel) > 120) { turnHeld(Math.sign(holderWheel)); holderWheel = 0; }
+  }, { passive: false });
+  holder.addEventListener('mousedown', (e) => {
+    e.preventDefault();   // focus stays on the page
+    if (e.target.closest('button')) return;
+    // A link on the holder replaces its contents.
+    const line = e.target.closest('.hline');
+    if (!line || !held?.doc) return;
+    const idx = [...hBody.children].indexOf(line), r = line.getBoundingClientRect();
+    const o = held.doc.charAt(held.pages[held.page][0] + idx, (e.clientX - r.left) / held.cw - 6);
+    const link = o >= 0 ? held.doc.linkAt(o) : null;
+    if (link) followLink(link, e.altKey);
+  });
+  holder.addEventListener('mousemove', (e) => {
+    const line = e.target.closest?.('.hline');
+    let over = false;
+    if (line && held?.doc) {
+      const idx = [...hBody.children].indexOf(line), r = line.getBoundingClientRect();
+      const o = held.doc.charAt(held.pages[held.page][0] + idx, (e.clientX - r.left) / held.cw - 6);
+      over = o >= 0 && !!held.doc.linkAt(o);
+    }
+    holder.classList.toggle('over-link', over);
+  });
 
   /* ---------------- the clipboard; paste types itself out, capped in total time ---------------- */
   input.addEventListener('copy', (e) => {
@@ -1095,6 +1283,10 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (e.key === 'Escape' && panel.classList.contains('open')) { handled(e); panel.classList.remove('open'); focusInput(); return; }
     if (isOpen(sheetsOv)) { e.stopPropagation(); return pickerKey(e); }
     if (isOpen(cardOv)) { e.stopPropagation(); return cardKey(e); }
+    if (e.key === 'Escape' && holderOpen()) { handled(e); closeHolder(); return; }
+    if (holderOpen() && holder.matches(':hover') && !mod(e) && !e.shiftKey && /^(Arrow(Up|Down|Left|Right)|Page(Up|Down))$/.test(e.key)) {
+      handled(e); turnHeld(/Up|Left/.test(e.key) ? -1 : 1); return;
+    }
     if (EMBED && e.key === 'Escape') { handled(e); exit(); return; }
     if (mod(e) && e.code === 'Period') { handled(e); openCard(); return; }
     if (mod(e) && e.code === 'KeyO') { handled(e); openPicker(); return; }
@@ -1103,6 +1295,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (mod(e) && e.shiftKey && e.code === 'KeyF') { handled(e); toggleFullscreen(); return; }
     if (e.target !== input) return;
     hideHint();
+    if (!mod(e)) dimHolder();
     if (!mod(e)) keyDown(e.code);                       // the matching key on the machine goes down
     if (pasting) flushPaste();
     if (e.isComposing || composing || e.keyCode === 229) return;   // the input method has the key
@@ -1287,7 +1480,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   });
   resizeObs.observe(el);
   el.addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('.overlay, #hint, #sizer')) return;
+    if (e.target.closest && e.target.closest('.overlay, #hint, #sizer, #holder')) return;
+    if (holderOpen() && !textLayer.contains(e.target)) closeHolder();
     if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== input) setTimeout(focusInput);
   });
 
@@ -1340,6 +1534,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (panel.classList.contains('open')) { panel.classList.remove('open'); focusInput(); return true; }
       if (isOpen(sheetsOv)) { closePicker(); return true; }
       if (isOpen(cardOv)) { closeCard(); return true; }
+      if (holderOpen()) { closeHolder(); return true; }
       return false;
     },
     newPage: () => { focusInput(); newPage(); },
@@ -1351,7 +1546,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       saveNow();
       resizeObs.disconnect();
       cleanups.forEach((f) => f());
-      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer);
+      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer); clearTimeout(dimTimer);
       if (roll) cancelAnimationFrame(roll.raf);
       if (pasting) cancelAnimationFrame(pasting.raf);
       if (ac) ac.close();

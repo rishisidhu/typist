@@ -43,6 +43,15 @@ typist would mark it: links show only their text, underlined; `*emphasis*` is un
 with the `#` marks in the left margin; quotes are indented five columns; list items hang under
 their text; `---` is typed across the page. The note itself is never changed.
 
+## Links
+
+Click a link that is shown in typed form and the note appears on the copy holder beside the
+machine; you keep typing. Scroll over the holder (or hold the pointer there and use the arrow
+keys) to turn its pages. **Type on this** puts that note in the machine; **Cmd+[** brings back
+the one before, at the same place. A link to a note that does not exist shows a card with
+**Create note**. Option-click opens the note in an ordinary tab. Esc puts the holder down.
+On the paragraph being typed, a click edits the link instead.
+
 ## Documents and pages
 
 A document is a single Markdown file. Pages are computed from the layout: a page holds 40 lines

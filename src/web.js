@@ -39,3 +39,4 @@ const surface = createSurface({
   },
 });
 window.addEventListener('beforeunload', () => surface.flush());
+window.typist = surface;   // for the feature check and the browser console

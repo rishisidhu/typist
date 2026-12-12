@@ -16,6 +16,15 @@ export interface Surface {
   getMarkdown(): string | null;
   flush(): void;
   focus(): void;
+  /** The text on the paper, with page breaks as form feeds. */
+  text(): string;
+  /** The selection as offsets into text(). */
+  selection(): { anchor: number; head: number };
+  select(anchor: number, head?: number): void;
+  /** Type text at the selection as one undoable step. */
+  insert(text: string): void;
+  undo(): void;
+  redo(): void;
   settings(): Settings;
   togglePages(): void;
   toggleSettings(): void;

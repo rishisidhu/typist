@@ -45,7 +45,7 @@ await ev((note) => {
 await wait(600);
 
 // Document round trip
-check('Frontmatter is kept off the paper', await ev(() => q('#ta').value) === 'First page.\n\f\nSecond page.');
+check('Frontmatter is kept off the paper', await ev(() => surface.text()) === 'First page.\n\f\nSecond page.');
 check('Markdown round trip is exact', await ev((n) => surface.getMarkdown() === n, NOTE));
 check('Nothing is saved before an edit', (await ev(() => hostLog.saves.length)) === 0);
 
@@ -90,14 +90,14 @@ check('Esc with nothing open returns to the editor', (await ev(() => hostLog.exi
 
 // Typing elsewhere does not touch the machine
 await ev(() => surface.focus());
-const before = await ev(() => q('#ta').value);
+const before = await ev(() => surface.text());
 await p.click('#search'); await p.keyboard.type('zz');
-check('Typing in another pane leaves the page alone', (await ev(() => q('#ta').value)) === before
+check('Typing in another pane leaves the page alone', (await ev(() => surface.text())) === before
   && (await ev(() => document.getElementById('search').value)) === 'zz' && !(await ev(() => q('.key.down'))));
 
 // Wheel: turns the roller over the pane only
 const wheel = (sel) => ev((sel) => {
-  const target = sel === 'side' ? document.getElementById('side') : q('#ta');
+  const target = sel === 'side' ? document.getElementById('side') : q('#text');
   const e = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true, composed: true });
   target.dispatchEvent(e); return e.defaultPrevented;
 }, sel);
@@ -110,7 +110,7 @@ const narrow = await ev(() => { const r = q('#page').getBoundingClientRect(); re
 check('Narrower pane shrinks the page to fit', narrow <= 560, `page ${narrow.toFixed(0)}px`);
 
 // Tear-down
-await ev(() => { hostLog.saves = []; q('#ta').focus(); });
+await ev(() => { hostLog.saves = []; surface.focus(); });
 await p.keyboard.type('!'); await ev(() => surface.destroy());
 const gone = await ev(() => !document.getElementById('pane').shadowRoot.querySelector('.typist') && hostLog.saves.length === 1);
 await p.mouse.move(600, 400); await p.mouse.move(640, 420); await p.keyboard.press('KeyA'); await wait(100);

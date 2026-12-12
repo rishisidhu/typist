@@ -12,6 +12,8 @@
 import css from './surface.css';
 import markup from './markup.html';
 import { parseNote, serializeNote, EMPTY_META } from '../document.ts';
+import { Doc, COLS, PAGE_LINES } from '../editor/layout.ts';
+import { History, inverse } from '../editor/history.ts';
 
 export const DEFAULTS = {
   strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
@@ -42,9 +44,17 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   const EMBED = !!host.embedded;
   let hostLoaded = host.markdown != null;
   let noteMeta = EMPTY_META;
-  const ta = $('#ta'), page = $('#page'), content = $('#content'), memory = $('#memory');
+  // The page is drawn from the document model; `input` is a hidden text field that only receives
+  // keys, IME composition and the clipboard (it holds the selected text so copy and cut work natively).
+  const input = $('#input'), textLayer = $('#text'), textIn = $('#textIn'), linesEl = $('#lines');
+  const selLayer = $('#selLayer'), caretEl = $('#caret');
+  const page = $('#page'), content = $('#content'), memory = $('#memory');
   const sheetLayer = $('#sheetLayer'), sheet = $('#sheet'), fx = $('#fx'), memClip = $('#memClip');
-  const paperClipLayers = [ta, fx, memClip];
+  const paperClipLayers = [textLayer, fx, memClip];
+  const focusInput = () => input.focus({ preventScroll: true });
+  let ms = new Doc(), sel = { anchor: 0, head: 0 };
+  const hist = new History();
+  const selFrom = () => Math.min(sel.anchor, sel.head), selTo = () => Math.max(sel.anchor, sel.head);
   const panel = $('#panel'), lamp = $('#lamp'), bar = $('#typebar'), tguide = $('#tguide'), machine = $('#machine');
   const toastEl = $('#toast');
 
@@ -118,9 +128,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const btns = doc.createElement('div'); btns.className = 'btns';
     const btn = (t, fn) => { const x = doc.createElement('button'); x.textContent = t; x.onclick = fn; btns.appendChild(x); };
     btn('Day', () => preset('day')); btn('Dusk', () => preset('dusk')); btn('Night', () => preset('night'));
-    btn('Clear ink memory', () => { memory.innerHTML = ''; ta.focus(); });
+    btn('Clear ink memory', () => { memory.innerHTML = ''; focusInput(); });
     btn('Reset settings', () => { S = { ...defaults }; commit(); buildPanel(); });
-    btn('New page', () => { panel.classList.remove('open'); ta.focus(); newPage(); });
+    btn('New page', () => { panel.classList.remove('open'); focusInput(); newPage(); });
     panel.appendChild(btns);
   }
   function preset(name) { Object.assign(S, PRESETS[name]); commit(); buildPanel(); }
@@ -132,8 +142,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 1400);
   }
 
-  /* ---------------- geometry ---------------- */
-  let LH = 32, CW = 12, PAD = 0, TYPE_Y = 0, ROLLER_Y = 0, FS = 20;
+  /* ---------------- geometry ----------------
+     Positions on the paper are in pixels from the top left of the page box. Line n of the
+     document sits at PAD + n * LH (the typing line is PAD below the top of the screen when the
+     paper is rolled to the start) and column c at PADL + c * CW. */
+  let LH = 32, CW = 12, PAD = 0, PADL = 0, TYPE_Y = 0, ROLLER_Y = 0, FS = 20;
   const COLS_WITH_MARGINS = 74, CH_RATIO = .6;   // monospace advance width / font size
   const FS_MIN = 14, FS_MAX = 30, FS_FLOOR = 8;
   /** Largest type size at which the page still fits the window. */
@@ -154,25 +167,16 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const pageW = COLS_WITH_MARGINS * FS * CH_RATIO;
     root.setProperty('--bu', S.machine === 'paper' ? '1cqw' : Math.max(W() / 100, pageW / 60).toFixed(2) + 'px');
     LH = Math.round(FS * 1.6);
-    ta.style.lineHeight = LH + 'px';
+    root.setProperty('--lh', LH + 'px');
+    measureCW();
     // the typing line is fixed on screen; the roller sits right under it
     TYPE_Y = S.machine === 'full' ? Math.round(H() * S.typeLine)
       : S.machine === 'roller' ? H() - 20 - 3 - LH   // the 20px roller touches the bottom edge
       : H() - Math.round(LH * 1.9);   // paper only: the live line sits at the bottom of the screen
+    PAD = TYPE_Y;
     ROLLER_Y = TYPE_Y + LH + 3;
     root.setProperty('--roller-top', ROLLER_Y + 'px');
     root.setProperty('--pool-y', Math.round(TYPE_Y + LH * .5) + 'px');
-    ta.style.paddingTop = TYPE_Y + 'px';
-    // Paper only: the sheet spans the whole screen and the 62-column text block is centred on it.
-    if (S.machine === 'paper') {
-      const side = Math.max(FS * CH_RATIO * 6, (W() - 62 * FS * CH_RATIO) / 2);
-      ta.style.paddingLeft = ta.style.paddingRight = side + 'px';
-      sheet.style.setProperty('--side', side + 'px');
-    } else {
-      ta.style.paddingLeft = ta.style.paddingRight = '';
-      sheet.style.removeProperty('--side');
-    }
-    ta.style.paddingBottom = H() + 'px';
     const cl = el.classList;
     cl.toggle('show-caret', S.showCaret);
     cl.toggle('no-lamp', !S.lamp);
@@ -180,52 +184,33 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     cl.toggle('lamp-wide', S.lampShape === 'wide');
     cl.toggle('machine-roller', S.machine === 'roller');
     cl.toggle('machine-paper', S.machine === 'paper');
+    // Paper only: the sheet spans the whole screen and the 62-column text block is centred on it.
+    if (S.machine === 'paper') {
+      PADL = Math.max(CW * 6, (page.clientWidth - COLS * CW) / 2);
+      sheet.style.setProperty('--side', PADL + 'px');
+    } else {
+      PADL = CW * 6;
+      sheet.style.removeProperty('--side');
+    }
     renderSizer();
     if (master) master.gain.value = S.volume;
-    syncMirror();
+    lineKeys.fill(null);   // geometry changed: draw every line again
     layoutSheet();
     updateCaret({ instant: true });
   }
   function layoutSheet() { paginate(); applyPage(); }
 
-  /* ---------------- text measurement (mirror div) ---------------- */
-  const mirror = doc.createElement('div');
-  el.appendChild(mirror);
-  const COPY = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-    'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize',
-    'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'textTransform'];
-  let PADX = 0;
-  function syncMirror() {
-    const cs = getComputedStyle(ta);
-    for (const p of COPY) mirror.style[p] = cs[p];
-    Object.assign(mirror.style, {
-      position: 'absolute', visibility: 'hidden', top: '0', left: '-99999px', height: 'auto',
-      whiteSpace: 'pre-wrap', overflowWrap: 'break-word', overflow: 'hidden', borderStyle: 'solid',
-      boxSizing: 'border-box', width: ta.clientWidth + 'px',
-    });
-    mirror.textContent = '';
-    const s = doc.createElement('span'); s.textContent = 'MMMMMMMMMM'; mirror.appendChild(s);
-    CW = s.offsetWidth / 10;
-    PAD = parseFloat(cs.paddingTop) || 0;
-    PADX = parseFloat(cs.paddingRight) || 0;
+  /** Advance width of one column, measured from the font actually in use. */
+  const probe = doc.createElement('span');
+  probe.className = 'probe'; probe.textContent = 'M'.repeat(100);
+  textLayer.appendChild(probe);
+  function measureCW() {
+    const w = probe.getBoundingClientRect().width / 100;
+    CW = w > 0 ? w : FS * CH_RATIO;
+    el.style.setProperty('--cw', CW + 'px');
   }
-  // inline spans report the top of the glyph box, not the line; snap to the line grid
-  const lineTop = (y) => PAD + Math.floor((y - PAD + 2) / LH) * LH;
-  /** Lay out `text` exactly like the textarea and return boxes for chars [a, b) plus the caret at b. */
-  function measure(text, a, b) {
-    mirror.textContent = '';
-    mirror.appendChild(doc.createTextNode(text.slice(0, a)));
-    const spans = [];
-    for (let i = a; i < b; i++) {
-      const s = doc.createElement('span'); s.textContent = text[i]; mirror.appendChild(s); spans.push(s);
-    }
-    const mk = doc.createElement('span'); mk.textContent = '​'; mirror.appendChild(mk);
-    mirror.appendChild(doc.createTextNode(text.slice(b)));
-    return {
-      chars: spans.map((s, k) => ({ ch: text[a + k], left: s.offsetLeft, top: lineTop(s.offsetTop), width: s.offsetWidth || CW })),
-      caret: { left: mk.offsetLeft, top: lineTop(mk.offsetTop) },
-    };
-  }
+  /** Pixel box of a laid out character. */
+  const px = (b) => ({ ch: b.ch, left: PADL + b.col * CW, top: PAD + b.line * LH, width: b.width * CW, line: b.line });
 
   /* ---------------- sound (synthesised, no assets) ---------------- */
   // Each sound is built from short filtered noise bursts and sine partials,
@@ -233,6 +218,12 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   let ac = null, master = null, dry = null, noiseBuf = null;
   function audio() {
     if (!S.sound) return null;
+    makeAudio();
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  /** Building the audio graph takes tens of milliseconds, so it is done once, away from any keystroke. */
+  function makeAudio() {
     if (!ac) {
       ac = new (win.AudioContext || win.webkitAudioContext)();
       master = ac.createGain(); master.gain.value = S.volume; master.connect(ac.destination);
@@ -246,8 +237,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       dry = ac.createGain(); dry.gain.value = 1;
       dry.connect(master); dry.connect(verb).connect(wet).connect(master);
     }
-    if (ac.state === 'suspended') ac.resume();
-    return ac;
   }
   /** One filtered noise transient. type: 'bandpass' | 'highpass' */
   function hit(t, dur, freq, q, gain, type = 'bandpass') {
@@ -293,57 +282,55 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   };
 
   /* ---------------- paper roll: the caret line always sits on the roller ---------------- */
-  let roll = null, userScrolled = false, mouseDown = false;
-  function rollTo(lineTopPx, ms) {
+  let roll = null, mouseDown = false, scrollY = 0;
+  function rollTo(lineTopPx, dur) {
     const target = Math.max(0, lineTopPx - TYPE_Y);
     if (roll) cancelAnimationFrame(roll.raf);
-    if (!S.motion || ms <= 0 || Math.abs(target - ta.scrollTop) < 1) { roll = null; setScroll(target); return; }
-    const from = ta.scrollTop, t0 = performance.now();
+    if (!S.motion || dur <= 0 || Math.abs(target - scrollY) < 1) { roll = null; setScroll(target); return; }
+    const from = scrollY, t0 = performance.now();
     roll = { raf: 0 };
     const step = (now) => {
-      const t = Math.min(1, (now - t0) / ms), e = 1 - (1 - t) ** 3;
+      const t = Math.min(1, (now - t0) / dur), e = 1 - (1 - t) ** 3;
       setScroll(from + (target - from) * e);
       if (t < 1) roll.raf = requestAnimationFrame(step); else roll = null;
     };
     roll.raf = requestAnimationFrame(step);
   }
-  let settingScroll = false;
-  function setScroll(y) { settingScroll = true; ta.scrollTop = y; settingScroll = false; syncLayers(); }
+  function setScroll(y) { scrollY = y; syncLayers(); }
   function syncLayers() {
-    const y = ta.scrollTop, t = `translateY(${-y}px)`;
-    content.style.transform = t; memory.style.transform = t; sheetLayer.style.transform = t;
+    const y = scrollY, t = `translateY(${-y}px)`;
+    content.style.transform = t; memory.style.transform = t; sheetLayer.style.transform = t; textIn.style.transform = t;
     // Only the current page is visible: clip text and effects to its lines.
     const [start, end] = pages[curPage] || [0, 1];
     const top = PAD + start * LH - y;   // the top margin stays blank
     const last = curPage === pages.length - 1;
-    // Insets are measured from each layer's own box; the textarea is taller than the screen
-    // because of its scroll padding, so the bottom inset differs per layer.
-    for (const el of paperClipLayers) {
-      const bottom = last ? -60 : el.offsetHeight - (PAD + end * LH - y);
-      el.style.clipPath = `inset(${top}px -60px ${bottom}px -60px)`;
+    for (const layer of paperClipLayers) {
+      const bottom = last ? -60 : layer.offsetHeight - (PAD + end * LH - y);
+      layer.style.clipPath = `inset(${top}px -60px ${bottom}px -60px)`;
     }
     // The sheet ends where it wraps behind the roller (paper-only mode has no roller).
     const sheetTop = PAD + (start - 2.2) * LH, full = (PAGE_LINES + 4.4) * LH;
     const behindRoller = ROLLER_Y + 10 + y - sheetTop;
     sheet.style.height = (S.machine === 'paper' ? full + 4000 + H() : Math.max(0, Math.min(full, behindRoller))) + 'px';
   }
-  ta.addEventListener('scroll', () => syncLayers());
 
   /* ---------------- type guide + caret ---------------- */
-  let caretIdx = -1, caretPos = { left: 0, top: 0 };
-  const caretIndex = () => (ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd);
+  let caretPos = { left: 0, top: 0, line: 0 };
   const pageLeft = () => page.getBoundingClientRect().left - el.getBoundingClientRect().left;
   function moveGuide(left, ms) {
     tguide.style.transitionDuration = ms + 'ms';
     tguide.style.transform = `translate(${pageLeft() + left + CW / 2 - tguide.offsetWidth / 2}px, ${ROLLER_Y - 4}px)`;
   }
-  /** Measure the caret, slide the guide to it and roll its line onto the roller. */
+  function caretAt(offset) {
+    const p = ms.posOf(offset);
+    return { left: PADL + p.col * CW, top: PAD + p.line * LH, line: p.line };
+  }
+  /** Slide the guide to the caret and roll its line onto the roller. */
   function updateCaret({ fast = false, instant = false, holdGuide = false, noRoll = false } = {}) {
-    const idx = caretIndex();
-    const { caret } = measure(ta.value, idx, idx);
+    const caret = caretAt(sel.head);
     const lineChanged = caret.top !== caretPos.top;
-    caretPos = caret; caretIdx = idx;
-    const p = pageOfLine(lineOfTop(caret.top));
+    caretPos = caret;
+    const p = pageOfLine(caret.line);
     // While a page turn is running nothing else moves the paper; the turn settles on the final caret.
     let startedTurn = turning;
     if (p !== curPage && !turning) {
@@ -354,37 +341,33 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!noRoll && !startedTurn) {
       // the live line is always the one sitting on the roller
       if (instant) rollTo(caret.top, 0);
-      else if (lineChanged || Math.abs(ta.scrollTop - (caret.top - TYPE_Y)) > 1) rollTo(caret.top, S.rollMs);
+      else if (lineChanged || Math.abs(scrollY - (caret.top - TYPE_Y)) > 1) rollTo(caret.top, S.rollMs);
     }
+    renderCaret();
     return caret;
+  }
+  /** The drawn caret (optional) and the hidden input, which sits at the caret so IME windows open there. */
+  function renderCaret() {
+    const c = caretPos;
+    caretEl.style.transform = `translate(${c.left - 1}px, ${c.top}px)`;
+    caretEl.classList.toggle('on', selFrom() === selTo() && !composition);
+    caretEl.getAnimations().forEach((a) => { a.currentTime = 0; });   // blink restarts on every move
+    const screenTop = Math.min(c.top, TYPE_Y);
+    input.style.transform = `translate(${c.left}px, ${screenTop}px)`;
   }
 
   /* ---------------- turning the roller (trackpad / wheel) ----------------
      The page never scrolls on its own: scrolling moves the cursor line by line,
      and the paper rolls so the live line stays on the roller. */
-  let wheelAcc = 0, goalLeft = null;
-  function lineAt(text, idx, wantTop, goal) {
-    const a = Math.max(0, idx - 400), b = Math.min(text.length, idx + 400);
-    const m = measure(text, a, b);
-    const cands = m.chars.map((c, i) => ({ idx: a + i, left: c.left, top: c.top })).filter((c) => c.top === wantTop);
-    if (b === text.length && m.caret.top === wantTop) cands.push({ idx: b, left: m.caret.left, top: wantTop });
-    if (!cands.length) return null;
-    return cands.reduce((best, c) => (Math.abs(c.left - goal) < Math.abs(best.left - goal) ? c : best));
-  }
+  let wheelAcc = 0, goalCol = null;
   function moveLines(n) {
-    const text = ta.value, idx = caretIndex();
-    const here = measure(text, idx, idx).caret;
-    if (goalLeft == null) goalLeft = here.left;          // keep the column across several lines
-    let target = idx, top = here.top;
-    for (let k = 0; k < Math.abs(n); k++) {
-      const next = lineAt(text, target, top + Math.sign(n) * LH, goalLeft);
-      if (!next) break;
-      target = next.idx; top = next.top;
-    }
-    if (target === idx) return;
-    ta.setSelectionRange(target, target);
+    const here = ms.posOf(sel.head);
+    if (goalCol == null) goalCol = here.col;          // keep the column across several lines
+    const line = Math.max(0, Math.min(ms.lineCount - 1, here.line + n));
+    if (line === here.line) return;
+    const target = ms.offsetAt(line, goalCol);
+    setSel(target, target, { keepGoal: true });
     sfx.ratchet();
-    updateCaret({});
   }
   let wheelQuietUntil = 0;
   el.addEventListener('wheel', (e) => {
@@ -468,7 +451,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function flick(c, duration, white = false) {
     const r = page.getBoundingClientRect(), box = el.getBoundingClientRect();
     const cx = r.left - box.left + c.left + c.width / 2;
-    const hitTop = r.top - box.top + c.top - ta.scrollTop + LH * .5 - 7;  // slug centred on the letter at impact
+    const hitTop = r.top - box.top + c.top - scrollY + LH * .5 - 7;  // slug centred on the letter at impact
     const len = ROLLER_Y + 40 - hitTop;                          // bar foot stays hidden in the machine
     const travel = Math.min(LH * S.tapDepth, ROLLER_Y - hitTop + 8);  // at rest the slug is just behind the roller
     bar.getAnimations().forEach((a) => a.cancel());   // a new key always wins: no backlog
@@ -511,9 +494,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
 
   /** `linger` is false when text follows on the same line: it will slide into the gap at once. */
-  function correction(oldText, a, b, linger) {
+  function correction(chars, linger) {
     if (!S.motion) return false;
-    const segs = segments(measure(oldText, a, b).chars);
+    const segs = segments(chars);
     if (!segs.length) return false;
     if (S.backspace === 'vanish') { vanish(segs); return false; }
     fluid(segs, linger); return true;
@@ -597,8 +580,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
      each page holds PAGE_LINES lines of 62 columns (A4, 1.5 line spacing).
      Explicit page breaks are stored as the page-break div used by Obsidian's PDF export;
      inside the editor they are a form feed character (U+000C), which renders with no width. */
-  const PAGE_LINES = 40;
-  const getMarkdown = () => (hostLoaded ? serializeNote(ta.value, noteMeta) : null);
+  const getMarkdown = () => (hostLoaded ? serializeNote(ms.text(), noteMeta) : null);
   function saveNow() {
     clearTimeout(saveTimer);
     if (!hostLoaded) return;   // never overwrite a note before it has been received
@@ -606,25 +588,12 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
 
   let pages = [[0, 1]], curPage = 0, turning = false;
-  const lineOfTop = (top) => Math.round((top - PAD) / LH);
   const pageOfLine = (l) => { for (let i = pages.length - 1; i > 0; i--) if (l >= pages[i][0]) return i; return 0; };
-  /** Split the laid-out text into pages of [startLine, endLine). */
   function paginate() {
-    const text = ta.value;
-    const total = lineOfTop(measure(text, text.length, text.length).caret.top) + 1;
-    const hard = [];
-    for (let i = text.indexOf('\f'); i !== -1; i = text.indexOf('\f', i + 1)) hard.push(lineOfTop(measure(text, i, i).caret.top) + 1);
-    pages = [];
-    let start = 0;
-    for (const stop of [...hard, Infinity]) {
-      const segEnd = Math.min(stop, total);
-      while (segEnd - start > PAGE_LINES) { pages.push([start, start + PAGE_LINES]); start += PAGE_LINES; }
-      if (stop === Infinity) { pages.push([start, Math.max(segEnd, start + 1)]); break; }
-      pages.push([start, stop]); start = stop;
-    }
+    pages = ms.pages();
     curPage = Math.min(curPage, pages.length - 1);
   }
-  /** Place the sheet under the current page and number it. */
+  /** Place the sheet under the current page, number it and draw its lines. */
   function applyPage() {
     const [start] = pages[curPage];
     // In paper-only mode the sheet also extends above the page, so no desk shows at the top.
@@ -632,11 +601,75 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     sheet.style.top = (PAD + (start - 2.2) * LH - extra) + 'px';
     sheet.style.setProperty('--sheet-extra', extra + 'px');
     sheet.dataset.page = pages.length > 1 ? String(curPage + 1) : '';
+    render();
     syncLayers();
   }
+
+  /* ---------------- drawing the page ----------------
+     Only the lines of the current page are in the DOM: one element per line, rewritten only when
+     its text or position changes. Plain ASCII is set as text; any other character gets a box of
+     exactly its columns, so a glyph from a fallback font cannot shift the rest of the line. */
+  const lineEls = [], lineKeys = [];
+  const PLAIN_RE = /^[\x20-\x7e]*$/;
+  function drawLine(node, line) {
+    const r = ms.line(line), t = ms.slice(r.start, r.end);
+    if (PLAIN_RE.test(t)) { node.textContent = t; return; }
+    node.textContent = '';
+    let run = '';
+    const flush = () => { if (run) { node.appendChild(doc.createTextNode(run)); run = ''; } };
+    for (const b of ms.boxes(r.start, r.end)) {
+      if (b.ch.length === 1 && PLAIN_RE.test(b.ch)) { run += b.ch; continue; }
+      flush();
+      if (!b.width) continue;   // page breaks and other zero-width characters
+      const span = doc.createElement('span');
+      span.className = 'cell'; span.style.width = b.width * CW + 'px';
+      if (b.ch !== '\t') span.textContent = b.ch;
+      node.appendChild(span);
+    }
+    flush();
+  }
+  function renderLines() {
+    const [a, b] = pages[curPage];
+    for (let i = 0; i < PAGE_LINES; i++) {
+      let node = lineEls[i];
+      if (!node) { node = lineEls[i] = doc.createElement('div'); node.className = 'line'; linesEl.appendChild(node); }
+      const line = a + i;
+      if (line >= b) { if (lineKeys[i] !== '') { node.textContent = ''; lineKeys[i] = ''; } continue; }
+      const r = ms.line(line), key = line + ':' + ms.slice(r.start, r.end);
+      if (key === lineKeys[i]) continue;
+      lineKeys[i] = key;
+      node.style.top = PAD + line * LH + 'px';
+      node.style.left = PADL + 'px';
+      drawLine(node, line);
+    }
+  }
+  /** Selection highlight, and the underline under text being composed with an input method. */
+  function renderSelection() {
+    selLayer.textContent = '';
+    const [pa, pb] = pages[curPage];
+    const mark = (from, to, cls) => {
+      if (to <= from) return;
+      const l0 = Math.max(pa, ms.posOf(from).line), l1 = Math.min(pb - 1, ms.posOf(to).line);
+      for (let line = l0; line <= l1; line++) {
+        const r = ms.line(line);
+        const a = Math.max(from, r.start), b = Math.min(to, r.end);
+        if (b < a || (b === a && to <= r.end)) continue;
+        const colA = a === r.start ? 0 : ms.posOf(a).col;
+        let colB = b === r.end ? Math.min(r.endCol, COLS) : ms.posOf(b).col;
+        if (to > r.end && r.last) colB += .6;   // the line break is selected too
+        const d = doc.createElement('div'); d.className = cls;
+        Object.assign(d.style, { left: PADL + colA * CW + 'px', top: PAD + line * LH + 'px', width: Math.max(2, (colB - colA) * CW) + 'px' });
+        selLayer.appendChild(d);
+      }
+    };
+    mark(selFrom(), selTo(), 'sel');
+    if (composition) mark(composition.from, composition.from + composition.len, 'comp');
+  }
+  function render() { renderLines(); renderSelection(); }
+
   /** The finished page lifts away and the next one rises from the roller; going back reverses it.
       Only the paper and text layers move; the lamp light stays where it is. */
-  const paperLayers = () => [sheetLayer, memClip, ta, fx];
+  const paperLayers = () => [sheetLayer, memClip, textLayer, fx];
   async function turnPage(dir) {
     turning = true;
     sfx.feed();
@@ -647,7 +680,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const outs = paperLayers().map((el) => el.animate(outFrames,
       { duration: 340, easing: 'cubic-bezier(.55,0,.75,.35)', fill: 'forwards' }));
     await Promise.all(outs.map((x) => x.finished));
-    curPage = pageOfLine(lineOfTop(caretPos.top));
+    curPage = pageOfLine(caretPos.line);
     applyPage(); rollTo(caretPos.top, 0);
     const from = dir < 0 ? { translate: '0 -100cqh', opacity: 1 }
       : S.machine === 'roller' ? { translate: '0 18px', opacity: 0 }   // nothing hides the area below a slim roller
@@ -659,16 +692,17 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     turning = false;
     wheelQuietUntil = performance.now() + 300;
     updateCaret({ instant: true });
-    if (!el.querySelector('.overlay.open')) ta.focus({ preventScroll: true });
+    if (!el.querySelector('.overlay.open')) focusInput();
   }
   /** Insert an explicit page break at the cursor. */
   function newPage() {
     if (turning) return;
-    const v = ta.value, i = ta.selectionEnd;
-    if (!v.slice(v.lastIndexOf('\f', i - 1) + 1, i).trim()) { toast('Already a blank page'); return; }
-    ta.focus();
-    ta.setSelectionRange(i, i);
-    insertText((v[i - 1] !== '\n' ? '\n' : '') + '\f\n');
+    const i = selTo(), before = ms.slice(0, i);
+    if (!before.slice(before.lastIndexOf('\f') + 1).trim()) { toast('Already a blank page'); return; }
+    focusInput();
+    setSel(i);
+    hist.seal();
+    edit(i, i, (before[i - 1] !== '\n' ? '\n' : '') + '\f\n');
   }
 
   /* the page stack: ⌘O (or the left knob) */
@@ -678,15 +712,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   const words = (t) => (t.trim() ? t.trim().split(/\s+/).length : 0);
   /** Text and start index of every page, from a single layout pass. */
   function pageTexts() {
-    const text = ta.value, firstIdx = [];
-    measure(text, 0, text.length).chars.forEach((c, i) => {
-      const l = lineOfTop(c.top);
-      if (firstIdx[l] === undefined) firstIdx[l] = i;
-    });
-    const idxOfLine = (l) => { for (let k = l; k < firstIdx.length; k++) if (firstIdx[k] !== undefined) return firstIdx[k]; return text.length; };
     return pages.map(([a, b], i) => {
-      const from = idxOfLine(a), to = i === pages.length - 1 ? text.length : idxOfLine(b);
-      return { at: from, text: text.slice(from, to).replace(/\f/g, '') };
+      const from = ms.line(a).start, to = i === pages.length - 1 ? ms.length : ms.line(b).start;
+      return { at: from, text: ms.slice(from, to).replace(/\f/g, '') };
     });
   }
   function openPicker() {
@@ -696,7 +724,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     renderPicker();
     sheetsOv.classList.add('open'); sheetsOv.focus();
   }
-  function closePicker() { if (!isOpen(sheetsOv)) return; sheetsOv.classList.remove('open'); ta.focus(); }
+  function closePicker() { if (!isOpen(sheetsOv)) return; sheetsOv.classList.remove('open'); focusInput(); }
   function renderPicker() {
     sheetRow.innerHTML = '';
     pickItems.forEach((pg, i) => {
@@ -717,12 +745,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function choosePick() {
     const pg = pickItems[pick];
     closePicker();
-    const end = ta.value.length;
-    if (!pg) { ta.setSelectionRange(end, end); newPage(); return; }
+    const end = ms.length;
+    if (!pg) { setSel(end); newPage(); return; }
     if (pick === curPage) return;
     const at = pick === pages.length - 1 ? end : pg.at;   // last page: continue where the text ends
-    ta.setSelectionRange(at, at);
-    updateCaret({});
+    setSel(at);
   }
   function pickerKey(e) {
     e.preventDefault();
@@ -774,7 +801,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
   function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sfx.key(); }
   function openCard() { closePicker(); cardRow = 0; renderCard(); cardOv.classList.add('open'); cardOv.focus(); }
-  function closeCard() { if (!isOpen(cardOv)) return; cardOv.classList.remove('open'); ta.focus(); }
+  function closeCard() { if (!isOpen(cardOv)) return; cardOv.classList.remove('open'); focusInput(); }
   function cardKey(e) {
     e.preventDefault();
     if (e.key === 'Escape' || (mod(e) && e.code === 'Period')) return closeCard();
@@ -788,109 +815,241 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
   cardOv.addEventListener('click', (e) => { if (e.target === cardOv) closeCard(); });
 
-  /* ---------------- input pipeline ---------------- */
-  // The textarea updates immediately; effects are drawn afterwards in overlay layers.
-  let snap = null, bellTop = -1, composing = false;
+  /* ---------------- editing ----------------
+     Every change goes through edit(): the model changes first and the page is redrawn at once;
+     effects are drawn afterwards in overlay layers. */
+  let bellLine = -1, composing = false, composition = null;
 
-  /** Common prefix/suffix diff, anchored by the known selection so repeated letters land in the right spot. */
-  function diff(o, n, preStart, postCaret) {
-    const ml = Math.min(o.length, n.length);
-    let s = 0; while (s < ml && o[s] === n[s]) s++;
-    s = Math.min(s, preStart, postCaret);
-    let e = 0; const lim = Math.min(o.length, n.length) - s;
-    while (e < lim && o[o.length - 1 - e] === n[n.length - 1 - e]) e++;
-    return { start: s, removedEnd: o.length - e, insertedEnd: n.length - e };
+  /** Keep the hidden input holding the selected text, so the system's copy and cut find it. */
+  function syncInput() {
+    if (composing) return;
+    const a = selFrom(), b = selTo();
+    const t = b > a && b - a <= 2e6 ? ms.slice(a, b) : '';
+    if (input.value !== t) input.value = t;
+    if (t && activeEl() === input) input.setSelectionRange(0, t.length);
   }
 
-  ta.addEventListener('beforeinput', () => {
-    if (!snap) snap = { value: ta.value, s: ta.selectionStart };
-  });
+  /** Move the selection. The caret's line rolls onto the roller unless the mouse is still down. */
+  function setSel(anchor, head = anchor, { keepGoal = false } = {}) {
+    const clamp = (o) => Math.max(0, Math.min(ms.length, o));
+    sel = { anchor: clamp(anchor), head: clamp(head) };
+    if (!keepGoal) goalCol = null;
+    hist.seal();
+    syncInput();
+    updateCaret({ noRoll: mouseDown });
+    renderSelection();
+  }
 
-  ta.addEventListener('input', (e) => {
-    const pre = snap; snap = null;
-    const type = e.inputType || '';
+  /**
+   * Replace [from, to) with `text`, record it for undo and strike it onto the page.
+   * kind: 'type' | 'delete' | 'paste' | 'other' (how undo groups it).
+   */
+  function edit(from, to, text, kind = 'other') {
+    const before = { ...sel };
+    const gone = to > from && S.motion ? ms.boxes(from, to).map(px) : null;   // where the removed letters were
+    const removed = ms.replace(from, to, text);
+    const end = from + text.length;
+    sel = { anchor: end, head: end };
+    goalCol = null;
+    hist.record({ from, removed, inserted: text }, before, { ...sel }, kind, performance.now());
+    afterEdit(from, removed.length, text, gone);
+  }
+
+  function afterEdit(from, removedLen, text, gone) {
     saveText();
-    layoutSheet();
-    if (composing || e.isComposing || type === 'insertCompositionText') { updateCaret({ fast: true }); return; }
-    if (!pre || type.startsWith('history')) {          // undo / redo: instant, never animated
-      updateCaret({ instant: true });
-      if (!ta.value) memory.innerHTML = '';
-      return;
-    }
-    const now = ta.value;
-    const d = diff(pre.value, now, pre.s, ta.selectionStart);
-    const removed = d.removedEnd > d.start, inserted = d.insertedEnd > d.start;
+    paginate();
+    render();
+    syncInput();
+    const end = from + text.length;
     let busy = false;
     // An edit with text after it on the same paragraph reflows that text, so existing
     // white-out marks would end up on the wrong letters: clear them, and don't let new
     // white-out linger where the following text slides in.
-    const paraEnd = now.indexOf('\n', d.insertedEnd);
-    const midLine = now.slice(d.insertedEnd, paraEnd < 0 ? now.length : paraEnd).replace(/\f/g, '').length > 0;
+    const midLine = ms.slice(end, ms.paraRange(end)[1]).replace(/\f/g, '').length > 0;
     if (midLine) clearWhiteOut();
-    if (removed) busy = correction(pre.value, d.start, d.removedEnd, !midLine) && !inserted;
-    if (inserted) {
-      const c = measure(now, d.insertedEnd - 1, d.insertedEnd).chars[0];
+    if (gone) busy = correction(gone, !midLine) && !text;
+    if (text) {
+      const c = ms.boxes(ms.prevBoundary(end), end).map(px)[0];
       if (c && c.ch.trim() !== '') {
         strike(c); busy = true;
-        if (c.left + c.width > ta.clientWidth - PADX - 6 * CW && c.top !== bellTop) { bellTop = c.top; sfx.bell(); }
+        if (c.left + c.width > PADL + (COLS - 6) * CW && c.line !== bellLine) { bellLine = c.line; sfx.bell(); }
       }
     }
-    if (!now) memory.innerHTML = '';
-    const before = caretPos.top;
-    const caret = updateCaret({ fast: d.insertedEnd - d.start <= 1 && d.removedEnd - d.start <= 1, holdGuide: busy });
-    if (caret.top > before && inserted && !now.slice(d.start, d.insertedEnd).includes('\n')) sfx.ratchet();  // soft wrap
-  });
+    if (!ms.length) memory.innerHTML = '';
+    const before = caretPos.line;
+    const caret = updateCaret({ fast: text.length <= 1 && removedLen <= 1, holdGuide: busy });
+    if (caret.line > before && text && !text.includes('\n')) sfx.ratchet();  // soft wrap
+  }
 
-  ta.addEventListener('compositionstart', () => { composing = true; });
-  ta.addEventListener('compositionend', () => {
-    composing = false; snap = null;
-    const i = ta.selectionStart;
-    updateCaret({ fast: true, holdGuide: true });
-    if (i > 0) { const c = measure(ta.value, i - 1, i).chars[0]; if (c.ch.trim()) strike(c); else guideAfter(0); }
-    sfx.key();
-  });
+  /** Undo and redo are instant and never animated. */
+  function applyHistory(entry, back) {
+    if (!entry) return;
+    flushPaste();
+    const c = back ? inverse(entry.change) : entry.change;
+    ms.replace(c.from, c.from + c.removed.length, c.inserted);
+    const s2 = back ? entry.before : entry.after;
+    sel = { anchor: Math.min(s2.anchor, ms.length), head: Math.min(s2.head, ms.length) };
+    goalCol = null;
+    saveText(); paginate(); render(); syncInput();
+    updateCaret({ instant: true });
+    if (!ms.length) memory.innerHTML = '';
+  }
+  const undo = () => applyHistory(hist.undo(), true);
+  const redo = () => applyHistory(hist.redo(), false);
 
-  /* clicking or arrowing elsewhere rolls that line onto the roller (after a drag ends) */
-  let selRaf = 0;
-  on(doc, 'selectionchange', () => {
-    if (activeEl() !== ta || selRaf) return;
-    selRaf = requestAnimationFrame(() => {
-      selRaf = 0;
-      if (caretIndex() !== caretIdx) updateCaret({ noRoll: mouseDown });
-    });
-  });
-  ta.addEventListener('mousedown', () => { mouseDown = true; goalLeft = null; });
-  on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
+  /** Insert text at the selection, replacing it. */
+  function insertText(t, kind = 'type') { edit(selFrom(), selTo(), t, kind); }
 
-  /* paste types itself out, capped in total time */
-  let pasting = null;
-  function insertText(t) {
-    snap = { value: ta.value, s: ta.selectionStart };
-    if (!doc.execCommand('insertText', false, t)) {     // keeps native undo where supported
-      ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end');
-      ta.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: t }));
+  /** Backspace and Delete: the selection, or one character, word or line before or after the caret. */
+  function erase(dir, unit) {
+    const a = selFrom(), b = selTo();
+    if (a !== b) { edit(a, b, '', 'delete'); return; }
+    const h = sel.head;
+    let t;
+    if (dir < 0) {
+      t = unit === 'word' ? ms.wordLeft(h) : unit === 'line' ? ms.line(ms.posOf(h).line).start : ms.prevBoundary(h);
+      if (t === h && unit === 'line') t = ms.prevBoundary(h);
+      if (t < h) edit(t, h, '', 'delete');
+    } else {
+      t = unit === 'word' ? ms.wordRight(h) : unit === 'line' ? lineEnd(h) : ms.nextBoundary(h);
+      if (t === h && unit === 'line') t = ms.nextBoundary(h);
+      if (t > h) edit(h, t, '', 'delete');
     }
   }
+  /** End of the caret's visual line; on a wrapped line, before its last character so the caret stays on it. */
+  function lineEnd(o) {
+    const r = ms.line(ms.posOf(o).line);
+    return r.last ? r.end : ms.prevBoundary(r.end);
+  }
+
+  input.addEventListener('beforeinput', (e) => {
+    const t = e.inputType || '';
+    if (t === 'insertCompositionText') return;   // the input method works in the hidden input; see below
+    e.preventDefault();
+    if (pasting) flushPaste();
+    const data = e.data ?? e.dataTransfer?.getData('text/plain') ?? '';
+    if (t === 'insertText' || t === 'insertReplacementText') { if (data) insertText(data.replace(/\r\n?/g, '\n')); }
+    else if (t === 'insertLineBreak' || t === 'insertParagraph') insertText('\n');
+    else if (t === 'historyUndo') undo();
+    else if (t === 'historyRedo') redo();
+    else if (t === 'deleteContentBackward') erase(-1, 'char');
+    else if (t === 'deleteContentForward') erase(1, 'char');
+    else if (t === 'deleteWordBackward') erase(-1, 'word');
+    else if (t === 'deleteWordForward') erase(1, 'word');
+    else if (t.startsWith('deleteSoftLine') || t.startsWith('deleteHardLine')) erase(t.endsWith('Backward') ? -1 : 1, 'line');
+    // insertFromPaste and deleteByCut arrive as paste and cut events, handled below.
+  });
+
+  /* Input methods (and dead keys) compose in the hidden input; the text being composed is shown in
+     place on the page, underlined, and becomes one edit when the composition ends. */
+  input.addEventListener('compositionstart', () => {
+    if (pasting) flushPaste();
+    const a = selFrom(), b = selTo();
+    composition = { from: a, len: 0, removed: ms.slice(a, b), before: { ...sel } };
+    composing = true;
+    if (b > a) { ms.replace(a, b, ''); sel = { anchor: a, head: a }; paginate(); render(); }
+  });
+  input.addEventListener('compositionupdate', (e) => {
+    if (!composition) return;
+    const t = (e.data || '').replace(/\r\n?/g, '\n');
+    ms.replace(composition.from, composition.from + composition.len, t);
+    composition.len = t.length;
+    const end = composition.from + t.length;
+    sel = { anchor: end, head: end };
+    paginate(); render();
+    updateCaret({ fast: true });
+  });
+  input.addEventListener('compositionend', (e) => {
+    if (!composition) return;
+    const c = composition, t = (e.data || '').replace(/\r\n?/g, '\n');
+    ms.replace(c.from, c.from + c.len, t);
+    composition = null; composing = false;
+    const end = c.from + t.length;
+    sel = { anchor: end, head: end };
+    if (t || c.removed) hist.record({ from: c.from, removed: c.removed, inserted: t }, c.before, { ...sel }, 'other', performance.now());
+    input.value = '';
+    saveText(); paginate(); render();
+    updateCaret({ fast: true, holdGuide: true });
+    const last = end > c.from ? ms.boxes(ms.prevBoundary(end), end).map(px)[0] : null;
+    if (last && last.ch.trim()) strike(last); else guideAfter(0);
+    sfx.key();
+  });
+  input.addEventListener('input', () => { if (!composing) syncInput(); });
+  input.addEventListener('focus', () => { el.classList.add('focused'); syncInput(); });
+  input.addEventListener('blur', () => el.classList.remove('focused'));
+
+  /* ---------------- the mouse: click, drag, double-click a word, triple-click a paragraph ---------------- */
+  let dragUnit = 'char', dragOrigin = [0, 0];
+  /** The caret offset under the pointer, on the current page. */
+  function hit(e) {
+    const r = page.getBoundingClientRect();
+    const [a, b] = pages[curPage];
+    const line = Math.max(a, Math.min(b - 1, Math.floor((e.clientY - r.top + scrollY - PAD) / LH)));
+    return ms.offsetAt(line, (e.clientX - r.left - PADL) / CW);
+  }
+  function dragTo(o) {
+    if (dragUnit === 'char') return setSel(sel.anchor, o);
+    const [a, b] = dragUnit === 'word' ? ms.wordAt(o) : ms.paraRange(o);
+    if (o < dragOrigin[0]) setSel(dragOrigin[1], a); else setSel(dragOrigin[0], Math.max(b, dragOrigin[1]));
+  }
+  textLayer.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) { e.preventDefault(); focusInput(); return; }
+    e.preventDefault();
+    focusInput();
+    if (pasting) flushPaste();
+    mouseDown = true;
+    const o = hit(e);
+    if (e.detail === 2 || e.detail >= 3) {
+      dragUnit = e.detail === 2 ? 'word' : 'para';
+      dragOrigin = dragUnit === 'word' ? ms.wordAt(o) : ms.paraRange(o);
+      setSel(dragOrigin[0], dragOrigin[1]);
+    } else {
+      dragUnit = 'char';
+      if (e.shiftKey) setSel(sel.anchor, o); else setSel(o);
+    }
+  });
+  on(win, 'mousemove', (e) => { if (mouseDown) dragTo(hit(e)); });
+  // the clicked line rolls onto the roller once the button is released
+  on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
+
+  /* ---------------- the clipboard; paste types itself out, capped in total time ---------------- */
+  input.addEventListener('copy', (e) => {
+    if (selFrom() === selTo()) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', ms.slice(selFrom(), selTo()));
+  });
+  input.addEventListener('cut', (e) => {
+    if (selFrom() === selTo()) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', ms.slice(selFrom(), selTo()));
+    edit(selFrom(), selTo(), '', 'other');
+  });
+  let pasting = null;
   function flushPaste() {
     if (!pasting) return;
     cancelAnimationFrame(pasting.raf);
     const rest = pasting.text.slice(pasting.i); pasting = null;
-    if (rest) insertText(rest);
+    if (rest) insertText(rest, 'paste');
+    hist.seal();
   }
-  ta.addEventListener('paste', (e) => {
-    const text = e.clipboardData && e.clipboardData.getData('text/plain');
-    if (!text || !S.motion || S.pasteMs === 0) return;   // fall back to a normal paste
-    e.preventDefault(); flushPaste();
+  input.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData && e.clipboardData.getData('text/plain') || '').replace(/\r\n?/g, '\n');
+    if (!text) return;
+    flushPaste();
+    hist.seal();
+    if (!S.motion || S.pasteMs === 0) { insertText(text, 'paste'); hist.seal(); return; }
     const per = Math.max(1, Math.ceil(text.length / Math.max(1, S.pasteMs / 16.7)));
     pasting = { text, i: 0, raf: 0, n: 0 };
     const step = () => {
       if (!pasting) return;
       const chunk = pasting.text.slice(pasting.i, pasting.i + per);
       pasting.i += per; lastKey = chunk[chunk.length - 1];
-      insertText(chunk);
+      insertText(chunk, 'paste');
       tapChar(lastKey);
       if (pasting && pasting.n++ % 3 === 0) sfx.key();
-      if (pasting && pasting.i < pasting.text.length) pasting.raf = requestAnimationFrame(step); else pasting = null;
+      if (pasting && pasting.i < pasting.text.length) pasting.raf = requestAnimationFrame(step);
+      else { pasting = null; hist.seal(); }
     };
     step();
   });
@@ -900,7 +1059,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function togglePanel() {
     if (!panel.classList.contains('open')) buildPanel();
     panel.classList.toggle('open');
-    if (!panel.classList.contains('open')) ta.focus();
+    if (!panel.classList.contains('open')) focusInput();
   }
   function toggleEraser() {
     S.backspace = S.backspace === 'fluid' ? 'vanish' : 'fluid'; commit(); buildPanel();
@@ -916,7 +1075,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (e.defaultPrevented) return;
     // fine-tuning panel for development: ⌥⌘.
     if (mod(e) && e.altKey && e.code === 'Period') { handled(e); closeCard(); closePicker(); togglePanel(); return; }
-    if (e.key === 'Escape' && panel.classList.contains('open')) { handled(e); panel.classList.remove('open'); ta.focus(); return; }
+    if (e.key === 'Escape' && panel.classList.contains('open')) { handled(e); panel.classList.remove('open'); focusInput(); return; }
     if (isOpen(sheetsOv)) { e.stopPropagation(); return pickerKey(e); }
     if (isOpen(cardOv)) { e.stopPropagation(); return cardKey(e); }
     if (EMBED && e.key === 'Escape') { handled(e); exit(); return; }
@@ -925,19 +1084,90 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (mod(e) && e.altKey && e.code === 'KeyN') { handled(e); newPage(); return; }
     if (mod(e) && e.shiftKey && e.code === 'KeyE') { handled(e); toggleEraser(); return; }
     if (mod(e) && e.shiftKey && e.code === 'KeyF') { handled(e); toggleFullscreen(); return; }
-    if (e.target !== ta) return;
+    if (e.target !== input) return;
     hideHint();
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') goalLeft = null;
     if (!mod(e)) keyDown(e.code);                       // the matching key on the machine goes down
     if (pasting) flushPaste();
-    if (e.isComposing) return;
-    if (e.key === 'Tab') { e.preventDefault(); lastKey = ' '; insertText('    '); sfx.space(); return; }
-    if (mod(e) || e.altKey && e.key.length !== 1) return;
-    if (e.key === 'Enter') { sfx.ret(); return; }
-    if (e.key === 'Backspace' || e.key === 'Delete') { if (S.backspace === 'fluid') sfx.soft(); return; }
+    if (e.isComposing || composing || e.keyCode === 229) return;   // the input method has the key
+    if (editKey(e)) { handled(e); return; }
+    // Printable keys arrive as text through beforeinput; here they only make their sound.
+    if (mod(e)) return;
     if (e.key === ' ') { lastKey = ' '; sfx.space(); return; }
     if (e.key.length === 1) { lastKey = e.key; sfx.key(); }
   });
+
+  /** Movement, deletion and the editing shortcuts. Returns true if the key was used. */
+  const MAC = /Mac|iPhone|iPad/.test(win.navigator.platform || win.navigator.userAgent);
+  function editKey(e) {
+    const k = e.key, shift = e.shiftKey;
+    const word = MAC ? e.altKey : e.ctrlKey;          // a word at a time
+    const lineKey = MAC && e.metaKey;                  // to the start or end of the line
+    const docKey = MAC ? e.metaKey : e.ctrlKey;        // to the start or end of the document
+    const go = (t, opts) => (shift ? setSel(sel.anchor, t, opts) : setSel(t, t, opts));
+    const a = selFrom(), b = selTo(), h = sel.head;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const back = k === 'ArrowLeft';
+      if (lineKey) go(back ? ms.line(ms.posOf(h).line).start : lineEnd(h));
+      else if (word) go(back ? ms.wordLeft(h) : ms.wordRight(h));
+      else if (!shift && a !== b) go(back ? a : b);
+      else go(back ? ms.prevBoundary(h) : ms.nextBoundary(h));
+      sfx.ratchet();
+      return true;
+    }
+    if (k === 'ArrowUp' || k === 'ArrowDown') {
+      const up = k === 'ArrowUp';
+      if (docKey) go(up ? 0 : ms.length);
+      else if (MAC && e.altKey) {                      // paragraph start or end
+        const [ps, pe] = ms.paraRange(h);
+        go(up ? (h > ps ? ps : ms.paraRange(Math.max(0, ps - 1))[0]) : (h < pe ? pe : ms.paraRange(Math.min(ms.length, pe + 1))[1]));
+      } else {
+        const here = ms.posOf(h);
+        if (goalCol == null) goalCol = here.col;
+        const line = here.line + (up ? -1 : 1);
+        go(line < 0 ? 0 : line >= ms.lineCount ? ms.length : ms.offsetAt(line, goalCol), { keepGoal: true });
+      }
+      sfx.ratchet();
+      return true;
+    }
+    if (k === 'PageUp' || k === 'PageDown') {
+      const here = ms.posOf(h);
+      if (goalCol == null) goalCol = here.col;
+      const line = Math.max(0, Math.min(ms.lineCount - 1, here.line + (k === 'PageUp' ? -PAGE_LINES : PAGE_LINES)));
+      go(ms.offsetAt(line, goalCol), { keepGoal: true });
+      return true;
+    }
+    if (k === 'Home' || k === 'End') {
+      const start = k === 'Home';
+      if (e.ctrlKey || e.metaKey) go(start ? 0 : ms.length);
+      else go(start ? ms.line(ms.posOf(h).line).start : lineEnd(h));
+      return true;
+    }
+    if (k === 'Backspace' || k === 'Delete') {
+      if (S.backspace === 'fluid') sfx.soft();
+      erase(k === 'Backspace' ? -1 : 1, lineKey ? 'line' : (word || (!MAC && e.ctrlKey)) ? 'word' : 'char');
+      return true;
+    }
+    if (k === 'Enter' && !mod(e)) { sfx.ret(); insertText('\n'); return true; }
+    if (k === 'Tab' && !mod(e) && !e.altKey) { lastKey = ' '; insertText('    '); sfx.space(); return true; }
+    if ((MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey) && !e.altKey) {   // Cmd on a Mac, Ctrl elsewhere
+      const c = k.toLowerCase();
+      if (c === 'a') { setSel(0, ms.length); return true; }
+      if (c === 'z') { shift ? redo() : undo(); return true; }
+      if (c === 'y' && !MAC) { redo(); return true; }
+    }
+    if (MAC && e.ctrlKey && !e.metaKey && !e.altKey) {   // the Emacs keys every Mac text field has
+      const c = k.toLowerCase();
+      if (c === 'a') { go(ms.line(ms.posOf(h).line).start); return true; }
+      if (c === 'e') { go(lineEnd(h)); return true; }
+      if (c === 'b') { go(ms.prevBoundary(h)); return true; }
+      if (c === 'f') { go(ms.nextBoundary(h)); return true; }
+      if (c === 'p' || c === 'n') { moveLines(c === 'p' ? -1 : 1); return true; }
+      if (c === 'h') { erase(-1, 'char'); return true; }
+      if (c === 'd') { erase(1, 'char'); return true; }
+      if (c === 'k') { erase(1, 'line'); return true; }
+    }
+    return false;
+  }
 
   el.addEventListener('keyup', (e) => keyUp(e.code));
   on(win, 'blur', () => Object.keys(keyEls).forEach(keyUp));
@@ -952,7 +1182,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (S.motion) cord.animate([{ translate: '0 0' }, { translate: '0 7px' }, { translate: '0 0' }],
       { duration: 280, easing: 'cubic-bezier(.3,.7,.4,1)' });
   });
-  machine.addEventListener('mousedown', (e) => { e.preventDefault(); ta.focus(); });  // keep focus in the editor
+  machine.addEventListener('mousedown', (e) => { e.preventDefault(); focusInput(); });  // keep focus in the editor
   machine.querySelector('.knob.l').addEventListener('click', openPicker);   // left knob: pages
   machine.querySelector('.knob.r').addEventListener('click', openCard);     // right knob: settings
   const lever = machine.querySelector('.lever');
@@ -1008,7 +1238,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   on(win, 'pointermove', (e) => { if (sizer.classList.contains('drag')) sizeFromPointer(e); });
   const endSize = () => {
     if (!sizer.classList.contains('drag')) return;
-    sizer.classList.remove('drag'); saveSettings(); showHint(1200); ta.focus();
+    sizer.classList.remove('drag'); saveSettings(); showHint(1200); focusInput();
   };
   on(win, 'pointerup', endSize);
   on(win, 'pointercancel', endSize);
@@ -1024,7 +1254,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!act) return;
     hideHint();
     if (act === 'sheets') openPicker();
-    else if (act === 'new') { ta.focus(); newPage(); }
+    else if (act === 'new') { focusInput(); newPage(); }
     else if (act === 'settings') openCard();
     else if (act === 'exit') exit();
   });
@@ -1032,7 +1262,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /* ---------------- persistence & boot ---------------- */
   let saveTimer = 0;
   function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
-  if (hostLoaded) { const n = parseNote(host.markdown); ta.value = n.text; noteMeta = n.meta; }
+  if (hostLoaded) { const n = parseNote(host.markdown); ms = new Doc(n.text); noteMeta = n.meta; }
 
   // Re-measure when the container changes size (window resize, Obsidian pane resize).
   let lastSize = '';
@@ -1043,17 +1273,19 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   resizeObs.observe(el);
   el.addEventListener('mousedown', (e) => {
     if (e.target.closest && e.target.closest('.overlay, #hint, #sizer')) return;
-    if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== ta) setTimeout(() => ta.focus());
+    if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== input) setTimeout(focusInput);
   });
 
   buildPanel();
-  ta.focus();
-  ta.setSelectionRange(ta.value.length, ta.value.length);
+  focusInput();
+  sel = { anchor: ms.length, head: ms.length };
   apply();
   let destroyed = false;
   (doc.fonts ? doc.fonts.ready : Promise.resolve()).then(() => { if (!destroyed) apply(); });
   showHint(6000);
   if (EMBED) el.classList.add('embed');
+  // The context starts suspended until the first key (a user gesture) resumes it.
+  const audioTimer = setTimeout(() => { if (!destroyed && S.sound) makeAudio(); }, 400);
 
   return {
     /** Show a note. Settings, when given, replace the current ones. */
@@ -1063,28 +1295,39 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       noteMeta = n.meta;
       const first = !hostLoaded;
       hostLoaded = true;
-      if (ta.value !== n.text) {
-        ta.value = n.text; memory.innerHTML = '';
-        ta.setSelectionRange(n.text.length, n.text.length);
-      } else if (first) ta.setSelectionRange(n.text.length, n.text.length);
+      if (ms.length !== n.text.length || ms.text() !== n.text) {
+        flushPaste();
+        ms = new Doc(n.text); hist.clear(); memory.innerHTML = '';
+        sel = { anchor: n.text.length, head: n.text.length };
+      } else if (first) sel = { anchor: n.text.length, head: n.text.length };
+      syncInput();
       apply(); buildPanel();
     },
     /** The note as Markdown, or null if no note has been loaded yet. */
     getMarkdown,
     /** Report any pending change to the host now. */
     flush: saveNow,
-    focus: () => ta.focus({ preventScroll: true }),
+    focus: focusInput,
+    /** The text on the paper (page breaks as form feeds). */
+    text: () => ms.text(),
+    /** The selection as offsets into text(). */
+    selection: () => ({ ...sel }),
+    select: (anchor, head = anchor) => setSel(anchor, head),
+    /** Type text at the selection, as one undoable step. */
+    insert: (t) => { flushPaste(); hist.seal(); insertText(String(t).replace(/\r\n?/g, '\n'), 'other'); },
+    undo,
+    redo,
     settings: () => ({ ...S }),
     togglePages: () => (isOpen(sheetsOv) ? closePicker() : openPicker()),
     toggleSettings: () => (isOpen(cardOv) ? closeCard() : openCard()),
     /** Close whatever is open over the page. Returns false if nothing was open. */
     escape() {
-      if (panel.classList.contains('open')) { panel.classList.remove('open'); ta.focus(); return true; }
+      if (panel.classList.contains('open')) { panel.classList.remove('open'); focusInput(); return true; }
       if (isOpen(sheetsOv)) { closePicker(); return true; }
       if (isOpen(cardOv)) { closeCard(); return true; }
       return false;
     },
-    newPage: () => { ta.focus(); newPage(); },
+    newPage: () => { focusInput(); newPage(); },
     toggleEraser,
     toggleFullscreen,
     destroy() {
@@ -1093,7 +1336,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       saveNow();
       resizeObs.disconnect();
       cleanups.forEach((f) => f());
-      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer);
+      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer);
       if (roll) cancelAnimationFrame(roll.raf);
       if (pasting) cancelAnimationFrame(pasting.raf);
       if (ac) ac.close();

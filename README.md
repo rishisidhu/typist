@@ -49,6 +49,16 @@ export already honours:
 A note's properties (frontmatter) are kept off the paper and written back unchanged, as are
 existing page-break snippets and Windows line endings.
 
+## Editing
+
+Typist draws its own text, so it handles the usual editing keys itself: arrows (with Shift to
+select), Option+arrows by word, Cmd+arrows to the line or document ends, Option+Up/Down by
+paragraph, Page Up/Down by a page, Home/End, Option/Cmd+Backspace, Cmd+A, Cmd+Z and Cmd+Shift+Z,
+and the Ctrl+A/E/B/F/N/P/H/D/K keys every Mac text field has. On Windows and Linux, Ctrl takes
+the place of Cmd and Option. Click to place the caret, drag to select, double-click for a word,
+triple-click for a paragraph. Input methods and dead keys compose in place. Undo groups typing
+into phrases, and a paste is one step. Tabs advance to the next stop of four columns.
+
 ## Trying it in Obsidian
 
 ```sh
@@ -67,19 +77,24 @@ eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Ob
 
 | Path | Contents |
 | --- | --- |
-| `src/surface/` | The typing surface: paper, machine, lamp, sound and effects; mounts into any element |
+| `src/surface/` | The typing surface: drawing the page, keyboard and mouse input, machine, lamp, sound and effects; mounts into any element |
+| `src/editor/` | The text model: line breaking and pages (`layout.ts`), character widths (`text.ts`), undo (`history.ts`) |
 | `src/document.ts` | Markdown in and out: page breaks, frontmatter, line endings |
 | `src/main.ts`, `src/view.ts` | The Obsidian plugin and its view |
 | `src/web.js` | The standalone page, which stores the note in the browser |
 
 ## Tests
 
-`npm test` type-checks, builds, and runs three checks in headless Chrome or Node:
+`npm test` type-checks, builds, and runs these checks in headless Chrome or Node:
 
 - `tests/document.test.mjs`: the Markdown round trip.
+- `tests/layout.test.mjs`: line breaking, wide and combined characters, tabs, positions, pages
+  and undo grouping.
 - `tests/features.test.mjs`: every feature on the standalone page (typebar, keyboard, erasers,
   paste, paging, lamp, settings, persistence, machine modes), verified through what appears on
   the page.
+- `tests/editor.test.mjs`: keyboard movement and selection, mouse, clipboard, input methods,
+  undo, drawing, and typing speed on a 100-page note (under 16 ms a key).
 - `tests/pane.test.mjs`: the surface mounted as the Obsidian view mounts it, in a pane beside a
   sidebar: geometry, keys and scrolling stay in the pane, saving through the host, tear-down.
 

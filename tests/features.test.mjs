@@ -26,7 +26,9 @@ const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
 const ev = (fn, ...a) => p.evaluate(fn, ...a);
 const combo = async (mods, code) => { for (const m of mods) await p.keyboard.down(m); await p.keyboard.press(code); for (const m of [...mods].reverse()) await p.keyboard.up(m); };
-const text = () => ev(() => document.querySelector('#ta').value);
+const text = () => ev(() => typist.text());
+const scrolled = () => ev(() => -parseFloat(document.querySelector('#textIn').style.transform.slice(11)));
+const lineNow = () => ev(() => typist.text().slice(0, typist.selection().head).split('\n').length);
 await p.goto(`${BASE}/blank`, { waitUntil: 'load' }).catch(() => {});
 await ev(() => localStorage.clear());
 await p.goto(BASE + '/', { waitUntil: 'networkidle0' }); await wait(500);
@@ -47,16 +49,16 @@ await wait(2000);
 check('Correction fluid fades afterwards', (await ev(() => document.querySelectorAll('.ghost.fluid').length)) === 0);
 
 // 2b deleting mid-line: the following text slides left, so no white-out may linger there
-await ev(() => { const t = document.querySelector('#ta'); t.setSelectionRange(3, 3); });
+await ev(() => typist.select(3));
 await p.keyboard.press('Backspace'); await wait(700);
 check('Mid-line delete leaves no lingering white-out', (await ev(() => document.querySelectorAll('.ghost.fluid').length)) === 0);
-await ev(() => document.execCommand('undo')); await p.keyboard.press('End'); await wait(300);
+await combo(['Meta'], 'KeyZ'); await p.keyboard.press('End'); await wait(300);
 // 2c a white-out mark at the line end is cleared when an edit earlier on the line reflows it
 await p.keyboard.press('Backspace'); await wait(500);
-await ev(() => { const t = document.querySelector('#ta'); t.setSelectionRange(2, 2); });
+await ev(() => typist.select(2));
 await p.keyboard.type('z'); await wait(300);
 check('Reflowing edit clears earlier white-out', (await ev(() => document.querySelectorAll('#memory .ghost.fluid').length)) === 0);
-await ev(() => document.execCommand('undo')); await ev(() => document.execCommand('undo')); await p.keyboard.press('End'); await wait(1500);
+await combo(['Meta'], 'KeyZ'); await combo(['Meta'], 'KeyZ'); await p.keyboard.press('End'); await wait(1500);
 
 // 3 eraser switch + vanishing ink
 await combo(['Meta', 'Shift'], 'KeyE'); await wait(100);
@@ -75,50 +77,49 @@ await p.reload({ waitUntil: 'networkidle0' }); await wait(500);
 
 // 5 typing over a selection
 const before = await text();
-await ev(() => { const t = document.querySelector('#ta'); t.setSelectionRange(0, 7); });
+await ev(() => typist.select(0, 7));
 await p.keyboard.type('L'); await wait(150);
 check('Typing over a selection replaces it with effects', (await text()).startsWith('L than') && (await ev(() => document.querySelectorAll('.ghost.fluid').length)) > 0);
 
 // 6 undo
-await ev(() => document.execCommand('undo')); await wait(150);
+await combo(['Meta'], 'KeyZ'); await wait(150);
 check('Undo restores text', (await text()) === before, JSON.stringify((await text()).slice(0, 12)));
 await p.keyboard.press('End');
 
 // 7 paste types itself out
-await ev(() => { const t = document.querySelector('#ta'); t.focus(); const dt = new DataTransfer(); dt.setData('text/plain', ' and the long paste that types itself out across the page slowly.'); t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
+await ev(() => { const t = document.querySelector('#input'); t.focus(); const dt = new DataTransfer(); dt.setData('text/plain', ' and the long paste that types itself out across the page slowly.'); t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
 await wait(250); const mid = (await text()).length; await wait(1200); const end = (await text()).length;
 check('Paste types out gradually', mid < end, `${mid} -> ${end}`);
 
 // 8 enter rolls the paper
-const s0 = await ev(() => document.querySelector('#ta').scrollTop);
+const s0 = await scrolled();
 await p.keyboard.press('Enter'); await p.keyboard.type('next', { delay: 10 }); await wait(400);
-check('Enter advances the paper', (await ev(() => document.querySelector('#ta').scrollTop)) > s0);
+check('Enter advances the paper', (await scrolled()) > s0);
 
 // 9 wheel moves cursor line by line
-const l0 = await ev(() => { const t = document.querySelector('#ta'); return t.value.slice(0, t.selectionStart).split('\n').length; });
-await ev(() => document.querySelector('#ta').dispatchEvent(new WheelEvent('wheel', { deltaY: -45, bubbles: true, cancelable: true })));
+const l0 = await lineNow();
+await ev(() => document.querySelector('#text').dispatchEvent(new WheelEvent('wheel', { deltaY: -45, bubbles: true, cancelable: true })));
 await wait(300);
-check('Scrolling moves the cursor up a line', (await ev(() => { const t = document.querySelector('#ta'); return t.value.slice(0, t.selectionStart).split('\n').length; })) === l0 - 1);
+check('Scrolling moves the cursor up a line', (await lineNow()) === l0 - 1);
 await combo(['Meta'], 'ArrowDown'); await wait(300);
 
 // 9b continuous scrolling keeps working across page turns (no click needed)
 {
   const long = Array.from({ length: 90 }, (_, i) => 'Row ' + (i + 1)).join('\n');
   const saved = await text();
-  await ev((t) => { const ta = document.querySelector('#ta'); ta.focus(); ta.select(); document.execCommand('insertText', false, t); }, long);
+  await ev((t) => { typist.focus(); typist.select(0, typist.text().length); typist.insert(t); }, long);
   await wait(1500);
-  const lineNow = () => ev(() => { const t = document.querySelector('#ta'); return t.value.slice(0, t.selectionStart).split('\n').length; });
   const start = await lineNow();
   // 3 seconds of steady upward scrolling, like a long trackpad swipe: crosses two page boundaries
   await ev(async () => {
-    const ta = document.querySelector('#ta');
+    const ta = document.querySelector('#text');
     for (let i = 0; i < 100; i++) { ta.dispatchEvent(new WheelEvent('wheel', { deltaY: -14, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); }
   });
   await wait(1200);
   const end = await lineNow();
   // page 3 starts at line 81; reaching well into page 2 means scrolling resumed after the turn
   check('Continuous scrolling keeps going after a page turn', end <= 75, `line ${start} -> ${end}`);
-  await ev((t) => { const ta = document.querySelector('#ta'); ta.select(); document.execCommand('insertText', false, t); }, saved);
+  await ev((t) => { typist.select(0, typist.text().length); typist.insert(t); }, saved);
   await wait(1500);
 }
 
@@ -155,7 +156,7 @@ await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
 await p.mouse.move(track[0], track[1] + track[2] * .95, { steps: 4 }); await p.mouse.up(); await wait(300);
 const fs1 = await ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'));
 check('Size bar drag changes type size and keeps focus', fs1 !== fs0 && parseInt(fs1) < parseInt(fs0)
-  && (await ev(() => document.activeElement === document.querySelector('#ta'))), `${fs0} -> ${fs1}`);
+  && (await ev(() => document.activeElement === document.querySelector('#input'))), `${fs0} -> ${fs1}`);
 check('Size bar saves the size', (await ev(() => JSON.parse(localStorage.getItem('typist.settings.v4')).fontSize)) === parseInt(fs1));
 await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
 await p.mouse.move(track[0], track[1] + track[2] * knob0, { steps: 4 }); await p.mouse.up(); await wait(300);

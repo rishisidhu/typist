@@ -28,10 +28,13 @@ export class TypistView extends TextFileView {
   }
 
   getViewType(): string { return VIEW_TYPE; }
+  /** Notes opened in this tab load into the machine rather than replacing it with the editor. */
+  canAcceptExtension(extension: string): boolean { return extension === 'md'; }
   getDisplayText(): string { return this.file ? this.file.basename : 'Typist'; }
   getIcon(): string { return ICON; }
 
   async onOpen(): Promise<void> {
+    this.plugin.typistLeaves.add(this.leaf);
     this.contentEl.empty();
     this.contentEl.addClass('typist-host');
     const mount = this.contentEl.createDiv({ cls: 'typist-mount' });

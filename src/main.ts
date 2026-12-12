@@ -1,4 +1,4 @@
-import { Notice, Plugin, TFile, WorkspaceLeaf, type ViewState } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile, WorkspaceLeaf, type ViewState } from 'obsidian';
 import type { Settings } from './surface/surface.js';
 import { ICON, TypistView, VIEW_TYPE } from './view';
 
@@ -12,6 +12,8 @@ export default class TypistPlugin extends Plugin {
   pendingSelection = new WeakMap<WorkspaceLeaf, { anchor: number; head: number } | null>();
   /** Tabs being returned to the normal editor on purpose. */
   private leaving = new WeakSet<WorkspaceLeaf>();
+  /** Tabs that show Typist, until the writer chooses Back to editor. */
+  typistLeaves = new WeakSet<WorkspaceLeaf>();
 
   pushManuscript(leaf: WorkspaceLeaf, m: Manuscript): void {
     const list = this.manuscripts.get(leaf) ?? [];
@@ -43,6 +45,18 @@ export default class TypistPlugin extends Plugin {
       return original.call(this, state, eState);
     };
     this.register(() => { proto.setViewState = original; });
+
+    // If a Typist tab still turned into the normal editor by some other route, put it back.
+    const restore = () => {
+      this.app.workspace.iterateAllLeaves((leaf) => {
+        const view = leaf.view;
+        if (view instanceof MarkdownView && view.file && this.typistLeaves.has(leaf) && !this.leaving.has(leaf)) {
+          void leaf.setViewState({ type: VIEW_TYPE, state: { file: view.file.path }, active: leaf === this.app.workspace.getMostRecentLeaf() });
+        }
+      });
+    };
+    this.registerEvent(this.app.workspace.on('file-open', restore));
+    this.registerEvent(this.app.workspace.on('layout-change', restore));
 
     this.addRibbonIcon(ICON, 'Open in Typist', () => {
       const view = this.app.workspace.getActiveViewOfType(TypistView);
@@ -136,6 +150,7 @@ export default class TypistPlugin extends Plugin {
     if (!(view instanceof TypistView) || !view.file) return;
     const path = view.file.path;
     await view.save();
+    this.typistLeaves.delete(leaf);
     this.leaving.add(leaf);
     try {
       await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source' }, active: true });

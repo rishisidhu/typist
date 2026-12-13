@@ -463,9 +463,7 @@
     repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px var(--cw)) 0 0 / 100% 4px no-repeat;
 }
 /* Roller only: a dark plate, as the scale lies in the lamp's pool of light. */
-.typist.machine-roller #ruler .scale::before {
-  content: ""; position: absolute; inset: -1px 0 -17px; z-index: -1; border-radius: 0 0 3px 3px; background: rgba(24,20,16,.72);
-}
+.typist.machine-roller #ruler .scale { height: 25px; background-color: rgba(24,20,16,.72); border-radius: 0 0 3px 3px; }
 #ruler .scale span { position: absolute; top: 12px; translate: -50% 0; }
 #ruler .stop {
   position: absolute; top: -9px; width: 28px; height: 32px; translate: -50% 0; cursor: ew-resize; touch-action: none;

@@ -153,35 +153,38 @@ export function createSurface({ mount, shadow = false, host = {} }) {
      document sits at PAD + n * LH (the typing line is PAD below the top of the screen when the
      paper is rolled to the start) and column c at PADL + c * CW. */
   let LH = 32, CW = 12, PAD = 0, PADL = 0, TYPE_Y = 0, ROLLER_Y = 0, FS = 20;
-  const MARGINS = 12, COLS_WITH_MARGINS = COLS + MARGINS, CH_RATIO = .6;   // monospace advance width / font size
+  const CH_RATIO = .6;                          // monospace advance width / font size
+  const COLS_WITH_MARGINS = COLS + 12;          // a standard page, as the copy holder shows it
   const FS_MIN = 14, FS_MAX = 30, FS_FLOOR = 8;
-  const COLS_MIN = 40;
-  /** Width the page may take. The rest shows the ends of the roller and its lever. */
-  const pageRoom = () => (S.machine === 'paper' ? W() * .97 : Math.min(W() * .94, W() - 130));
-  /** Columns that fit the window at the chosen type size (a standard page always does: its type shrinks). */
-  const maxCols = () => Math.max(COLS, Math.floor(pageRoom() / (Math.min(S.fontSize, maxFs()) * CH_RATIO)) - MARGINS);
-  /** Columns on the page now: as many as asked for, or as the window holds. */
+  const COLS_MIN = 30, BORDER = 6, BORDER_MIN = 4;   // columns: shortest line, blank border and the least it can be
+  /* Letter size and line length are separate. The type is always the size chosen; in a window too
+     small for the line, the line gets shorter. (Only a window that cannot hold even the shortest
+     line shrinks the type.) */
+  /** Width the paper may take. Beside it show the ends of the roller and its lever. */
+  const pageRoom = () => (S.machine === 'paper' ? W() - 24 : Math.min(W() * .94, W() - 130));
+  const typeSize = () => Math.max(FS_FLOOR, Math.min(S.fontSize, Math.floor(pageRoom() / ((COLS_MIN + 2 * BORDER_MIN) * CH_RATIO))));
+  const roomCols = () => Math.floor(pageRoom() / (typeSize() * CH_RATIO) + .01);
+  /** The longest line the window holds: the borders at their narrowest. */
+  const maxCols = () => Math.max(COLS_MIN, roomCols() - 2 * BORDER_MIN);
+  /** Letters a line now: as many as asked for, or as the window holds. */
   const pageCols = () => Math.min(S.columns || Infinity, maxCols());
-  /** Largest type size at which a standard page (or a narrower one, if chosen) still fits the window.
-      Wider pages give up columns before type size. */
-  const maxFs = () => Math.min(FS_MAX,
-    Math.floor((W() * (S.machine === 'paper' ? .97 : .94)) / ((Math.min(S.columns || COLS, COLS) + MARGINS) * CH_RATIO)));
+  /** The blank border each side: the standard one until the paper reaches the window's edge. */
+  const border = () => Math.max(BORDER_MIN, Math.min(BORDER, (roomCols() - pageCols()) / 2));
   function apply() {
     const root = el.style;
     root.setProperty('--cone', Math.min(1, S.warmth));
     root.setProperty('--hot', Math.max(0, Math.min(1, (S.warmth - .4) / 1.2)));
     root.setProperty('--shade', S.shade);
     root.setProperty('--spread', S.spread);
-    // A standard page is 62 columns wide; the type size shrinks if the window is too narrow,
-    // below the smallest size the size bar offers if need be (a narrow split pane).
-    FS = Math.max(FS_FLOOR, Math.min(S.fontSize, maxFs()));
+    FS = typeSize();
     root.setProperty('--fs', FS + 'px');
     // The beam is sized for a page that fills about 60% of the window width. In a narrower
     // window (such as an Obsidian pane) it widens with the page so the edges stay lit.
     const cols = pageCols();
     if (cols !== ms.cols) { ms.cols = cols; memory.innerHTML = ''; }   // the letters moved, so white-out marks no longer fit
     root.setProperty('--cols', cols);
-    const pageW = (cols + MARGINS) * FS * CH_RATIO;
+    root.setProperty('--paper-cols', cols + 2 * border());
+    const pageW = (cols + 2 * border()) * FS * CH_RATIO;
     root.setProperty('--bu', S.machine === 'paper' ? '1cqw' : Math.max(W() / 100, pageW / 60).toFixed(2) + 'px');
     LH = Math.round(FS * 1.6);
     root.setProperty('--lh', LH + 'px');
@@ -201,12 +204,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     cl.toggle('machine-paper', S.machine === 'paper');
     // Paper only: the sheet spans the whole screen and the text block is centred on it.
     if (S.machine === 'paper') {
-      PADL = Math.max(CW * 6, (page.clientWidth - ms.cols * CW) / 2);
-      sheet.style.setProperty('--side', PADL + 'px');
-    } else {
-      PADL = CW * 6;
-      sheet.style.removeProperty('--side');
-    }
+      PADL = Math.max(0, (page.clientWidth - ms.cols * CW) / 2);
+    } else PADL = CW * border();
+    sheet.style.setProperty('--side', PADL + 'px');
     renderSizer();
     if (master) master.gain.value = S.volume;
     lineKeys.fill(null);   // geometry changed: draw every line again
@@ -809,10 +809,10 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       set: (v) => { S.inkMemory = v === 'keep'; } },
     { label: 'Machine', get: () => S.machine, choices: [['full', 'Full'], ['roller', 'Roller only'], ['paper', 'Paper only']],
       set: (v) => { S.machine = v; } },
-    // Characters per line. At the far end the page follows the window.
-    { label: 'Width', min: () => COLS_MIN, max: maxCols, step: 2, get: () => pageCols(),
-      text: () => `${pageCols()} letters a line` + (!S.columns ? ', full width' : ''),
-      set: (v) => { S.columns = v >= maxCols() && v > COLS ? 0 : v; } },
+    // Where the margin stops are, as letters per line. At the far end the page follows the window.
+    { label: 'Margins', min: () => COLS_MIN, max: maxCols, step: 2, get: () => pageCols(),
+      text: () => `${pageCols()} letters a line`,
+      set: (v) => { S.columns = v < maxCols() ? v : v > COLS ? 0 : COLS; } },
   ];
   let cardRow = 0;
   function renderCard() {
@@ -822,14 +822,14 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       const lbl = doc.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
       const ch = doc.createElement('span');
       if (o.max) {
-        ch.className = 'range';
-        const bar = doc.createElement('input'), val = doc.createElement('span');
-        Object.assign(bar, { type: 'range', min: o.min(), max: o.max(), step: 1, value: o.get(), tabIndex: -1 });
-        bar.setAttribute('aria-label', o.label);
-        val.textContent = o.text();
-        bar.addEventListener('input', () => { cardRow = r; o.set(+bar.value); apply(); val.textContent = o.text(); });
-        bar.addEventListener('change', () => { commit(); renderCard(); cardOv.focus(); });   // saved on release
-        ch.append(bar, val);
+        // Changed in place, so a held button keeps repeating.
+        ch.className = 'steps';
+        const val = doc.createElement('span'), less = stepButton('\u2212', 'Shorter lines'), more = stepButton('+', 'Longer lines');
+        const show = () => { val.textContent = o.text(); less.disabled = o.get() <= o.min(); more.disabled = o.get() >= o.max(); };
+        const go = (dir) => { cardRow = r; stepOpt(o, dir); show(); };
+        hold(less, () => go(-1), saveSettings); hold(more, () => go(1), saveSettings);
+        show();
+        ch.append(less, val, more);
       } else for (const [v, t] of o.choices) {
         const c = doc.createElement('span'); c.className = 'choice' + (o.get() === v ? ' on' : ''); c.textContent = t;
         c.addEventListener('click', () => { cardRow = r; setOpt(o, v); });
@@ -840,8 +840,34 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const f = doc.createElement('div'); f.className = 'foot'; f.textContent = '↑ ↓ choose  ·  ← → change  ·  esc close';
     card.appendChild(f);
   }
+  function stepOpt(o, dir) {
+    const v = Math.max(o.min(), Math.min(o.max(), o.get() + dir * o.step));
+    if (v === o.get()) return;
+    cardOv.classList.add('peek');   // clear the view of the page behind the card
+    o.set(v); apply(); sfx.ratchet();
+  }
+  function stepButton(sign, title) {
+    const x = doc.createElement('button'); x.type = 'button'; x.textContent = sign; x.title = title; x.tabIndex = -1;
+    x.setAttribute('aria-label', title);
+    return x;
+  }
+  /** Run `step` on press, repeating while the button is held, and `done` on release. */
+  function hold(button, step, done) {
+    button.addEventListener('mousedown', (e) => e.preventDefault());   // focus stays where it is
+    button.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      endHold();
+      step();
+      const again = () => { step(); holding.timer = setTimeout(again, 70); };
+      holding = { done, timer: setTimeout(again, 400) };
+    });
+    button.addEventListener('click', (e) => { if (e.detail === 0) { step(); done(); } });   // pressed without a pointer
+  }
+  let holding = null;
+  function endHold() { if (!holding) return; clearTimeout(holding.timer); const { done } = holding; holding = null; done(); }
+  for (const type of ['pointerup', 'pointercancel', 'blur']) on(win, type, endHold);
   function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sfx.key(); }
-  function openCard() { closePicker(); cardRow = 0; renderCard(); cardOv.classList.add('open'); cardOv.focus(); }
+  function openCard() { closePicker(); cardRow = 0; cardOv.classList.remove('peek'); renderCard(); cardOv.classList.add('open'); cardOv.focus(); }
   function closeCard() { if (!isOpen(cardOv)) return; cardOv.classList.remove('open'); focusInput(); }
   function cardKey(e) {
     e.preventDefault();
@@ -851,8 +877,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const o = OPTS[cardRow], dir = e.key === 'ArrowRight' ? 1 : -1;
       if (o.max) {
-        const v = Math.max(o.min(), Math.min(o.max(), o.get() + dir * o.step));
-        if (v !== o.get() || (dir > 0 && S.columns)) { o.set(v); commit(); renderCard(); sfx.ratchet(); }
+        stepOpt(o, dir); saveSettings(); renderCard();
         return;
       }
       const i = o.choices.findIndex(([v]) => v === o.get());
@@ -1212,7 +1237,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /** Geometry of the holder: beside the machine if there is room, otherwise a card over the right margin. */
   function placeHolder() {
     const pageR = page.getBoundingClientRect(), box = el.getBoundingClientRect();
-    const pageW = S.machine === 'paper' ? (ms.cols + MARGINS) * CW : pageR.width;
+    const pageW = S.machine === 'paper' ? (ms.cols + 2 * BORDER) * CW : pageR.width;
     const free = (W() - pageW) / 2 - 36;
     // Beside the machine only if the type there can be at least 8px; otherwise a card over the page.
     const beside = S.machine !== 'paper' && free >= 8 * COLS_WITH_MARGINS * CH_RATIO;
@@ -1554,42 +1579,25 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (moved && !el.querySelector('.overlay.open') && !hint.matches(':hover') && !sizer.matches(':hover')) showHint();
   });
 
-  /* Type size bar: top is largest. Dragging previews live; the size is saved on release. */
-  const sizerTrack = sizer.querySelector('.track');
+  /* Type size: + and − at the left edge. The size is saved on release. */
+  const bigger = stepButton('+', 'Larger type'), smaller = stepButton('\u2212', 'Smaller type');
+  const sizeVal = doc.createElement('span'); sizeVal.className = 'val';
+  sizer.append(bigger, sizeVal, smaller);
+  for (const [x, dir] of [[bigger, 1], [smaller, -1]]) hold(x, () => {
+    const v = Math.max(FS_MIN, Math.min(FS_MAX, S.fontSize + dir));
+    clearTimeout(hintTimer);
+    if (v !== S.fontSize) { S.fontSize = v; apply(); sfx.ratchet(); }
+  }, () => { saveSettings(); showHint(1800); focusInput(); });
   // Declared as a function so apply() can call it before this section has run.
-  // The scale is always 14 to 30; sizes the window is too narrow for are shown but cannot be chosen.
   function renderSizer() {
-    const pos = (v) => ((FS_MAX - v) / (FS_MAX - FS_MIN)) * 100 + '%';
-    const hi = Math.max(FS_MIN, maxFs());
-    $('#sizer .track').style.setProperty('--limit', pos(hi));
-    $('#sizer .knob').style.top = pos(Math.max(FS_MIN, FS));
-    $('#sizer .val').textContent = FS;
-    $('#sizer').title = hi < FS_MAX ? 'Type size (a wider window allows larger type)' : 'Type size';
+    const [up, val, down] = $('#sizer').children;
+    if (!val) return;
+    val.textContent = FS;
+    up.disabled = S.fontSize >= FS_MAX; down.disabled = S.fontSize <= FS_MIN;
   }
-  function sizeFromPointer(e) {
-    const r = sizerTrack.getBoundingClientRect(), hi = Math.max(FS_MIN, maxFs());
-    const t = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-    const v = Math.min(hi, Math.round(FS_MAX - t * (FS_MAX - FS_MIN)));
-    if (v !== S.fontSize) { S.fontSize = v; apply(); }
-  }
-  // The drag is tracked on the whole window, so it keeps working when the pointer drifts off the
-  // narrow track (pointer capture is not reliable in every embedding browser).
-  sizerTrack.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    sizer.classList.add('drag'); clearTimeout(hintTimer);
-    sizeFromPointer(e);
-  });
-  on(win, 'pointermove', (e) => { if (sizer.classList.contains('drag')) sizeFromPointer(e); });
-  const endSize = () => {
-    if (!sizer.classList.contains('drag')) return;
-    sizer.classList.remove('drag'); saveSettings(); showHint(1200); focusInput();
-  };
-  on(win, 'pointerup', endSize);
-  on(win, 'pointercancel', endSize);
-  on(win, 'blur', endSize);
   sizer.addEventListener('mousedown', (e) => e.preventDefault());
   sizer.addEventListener('mouseenter', () => clearTimeout(hintTimer));
-  sizer.addEventListener('mouseleave', () => { if (!sizer.classList.contains('drag')) showHint(1200); });
+  sizer.addEventListener('mouseleave', () => { showHint(1200); });
   hint.addEventListener('mouseenter', () => clearTimeout(hintTimer));
   hint.addEventListener('mouseleave', () => showHint(1200));
   hint.addEventListener('mousedown', (e) => e.preventDefault());
@@ -1684,7 +1692,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       saveNow();
       resizeObs.disconnect();
       cleanups.forEach((f) => f());
-      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer); clearTimeout(dimTimer); clearTimeout(suggest.timer);
+      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer); clearTimeout(dimTimer); clearTimeout(suggest.timer); clearTimeout(holding?.timer);
       if (roll) win.cancelAnimationFrame(roll.raf);
       if (pasting) win.cancelAnimationFrame(pasting.raf);
       if (ac) ac.close();

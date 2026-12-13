@@ -147,28 +147,32 @@ await combo(['Meta'], 'Period'); await wait(400);
 check('Settings card opens', await ev(() => document.querySelector('#cardOv').classList.contains('open')));
 {
   const labels = await ev(() => [...document.querySelectorAll('#card .lbl')].map((n) => n.textContent).join());
-  check('The card has Lamp and Width, and no Light or Motion', labels === 'Eraser,Lamp,Sound,White-out,Machine,Width', labels);
+  check('The card has Lamp and Margins, and no Light or Motion', labels === 'Eraser,Lamp,Sound,White-out,Machine,Margins', labels);
   const geo = () => ev(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), g = r('#page'), m = r('#machine .roller');
     return { page: g.width, cols: +getComputedStyle(document.querySelector('.typist')).getPropertyValue('--cols'), fs: getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'),
-      inside: g.left >= 0 && g.right <= innerWidth, covered: m.left <= g.left && m.right >= g.right, saved: JSON.parse(localStorage.getItem('typist.settings.v4') || '{}').columns, val: document.querySelector('#card .range span').textContent }; });
+      inside: g.left >= 0 && g.right <= innerWidth, covered: m.left <= g.left && m.right >= g.right, saved: JSON.parse(localStorage.getItem('typist.settings.v4') || '{}').columns, val: document.querySelector('#card .steps span').textContent }; });
   const g0 = await geo(), before = await text();
   await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowRight'); await wait(100);
   const g1 = await geo();
   check('Right arrow widens the page by two letters', g0.cols === 62 && g1.cols === 64 && g1.page > g0.page && g1.saved === 64, JSON.stringify(g1));
-  const bar = await ev(() => { const r = document.querySelector('#card .range input').getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2]; });
-  await p.mouse.move(bar[0] + 30, bar[2]); await p.mouse.down(); await p.mouse.move(bar[1] + 5, bar[2], { steps: 5 }); await p.mouse.up(); await wait(150);
+  const press = async (sel, ms = 30) => { const c = await ev((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel); await p.mouse.move(...c); await p.mouse.down(); await wait(ms); await p.mouse.up(); await wait(80); };
+  await press('#card .steps button:first-child');
+  check('The − button brings the margins in', (await geo()).cols === 62);
+  await press('#card .steps button:last-child', 2600);
   const g2 = await geo();
-  check('Dragging to the end fills the window, inside the roller', g2.saved === 0 && g2.cols > 64 && g2.inside && g2.covered && g2.fs === g0.fs && g2.val.endsWith('full width'), JSON.stringify(g2));
+  check('Holding + fills the window, inside the roller', g2.saved === 0 && g2.cols > 64 && g2.inside && g2.covered && g2.fs === g0.fs && g2.val === g2.cols + ' letters a line', JSON.stringify(g2));
   const vp = p.viewport();
   await p.setViewport({ ...vp, width: vp.width + 300 }); await wait(250);
   const g3 = await geo();
   check('A full-width page follows the window', g3.cols > g2.cols && g3.val.startsWith(g3.cols + ' ') && g3.inside && g3.covered && g3.fs === g0.fs, JSON.stringify(g3));
   await p.setViewport({ ...vp, width: 700 }); await wait(250);
   const g4 = await geo();
-  check('In a narrow window it is never below a standard page', g4.cols === 62 && g4.inside, JSON.stringify(g4));
+  check('In a narrow window the line gets shorter, not the letters', g4.cols < 62 && g4.fs === g0.fs && g4.inside && g4.covered, JSON.stringify(g4));
   await p.setViewport(vp); await wait(250);
   check('Changing the width leaves the text alone', (await text()) === before);
-  await ev(() => { const r = document.querySelector('#card .range input'); r.value = 62; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); }); await wait(100);
+  for (let i = 0; i < 40 && (await geo()).cols > 62; i++) await p.keyboard.press('ArrowLeft');
+  const g5 = await geo();
+  check('Left arrow comes back to a standard page', Math.abs(g5.cols - 62) < 2 && g5.saved === g5.cols, JSON.stringify(g5));
 }
 await p.keyboard.press('Escape'); await wait(300);
 
@@ -181,18 +185,21 @@ await p.keyboard.press('Backspace'); await wait(500);
 
 // 13b type size bar
 await p.mouse.move(300, 300); await p.mouse.move(340, 330); await wait(300);
-const track = await ev(() => { const r = document.querySelector('#sizer .track').getBoundingClientRect(); return [r.x + r.width / 2, r.y, r.height]; });
-const fs0 = await ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'));
-const knob0 = await ev(() => parseFloat(document.querySelector('#sizer .knob').style.top) / 100);
-await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
-await p.mouse.move(track[0], track[1] + track[2] * .95, { steps: 4 }); await p.mouse.up(); await wait(300);
-const fs1 = await ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'));
-check('Size bar drag changes type size and keeps focus', fs1 !== fs0 && parseInt(fs1) < parseInt(fs0)
-  && (await ev(() => document.activeElement === document.querySelector('#input'))), `${fs0} -> ${fs1}`);
-check('Size bar saves the size', (await ev(() => JSON.parse(localStorage.getItem('typist.settings.v4')).fontSize)) === parseInt(fs1));
-await p.mouse.move(track[0], track[1] + track[2] * .5); await p.mouse.down();
-await p.mouse.move(track[0], track[1] + track[2] * knob0, { steps: 4 }); await p.mouse.up(); await wait(300);
-check('Size bar returns to the starting size', (await ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'))) === fs0);
+{
+  const at = (n) => ev((n) => { const r = document.querySelectorAll('#sizer button')[n].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, n);
+  const fs = () => ev(() => parseInt(getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs')));
+  const cols = () => ev(() => getComputedStyle(document.querySelector('.typist')).getPropertyValue('--cols'));
+  const fs0 = await fs(), cols0 = await cols();
+  await p.mouse.click(...(await at(0))); await wait(100);
+  check('Type size + makes the letters larger and keeps focus', (await fs()) === fs0 + 1 && (await cols()) === cols0 && await ev(() => document.activeElement === document.querySelector('#input')));
+  check('The size is shown and saved', await ev((v) => document.querySelector('#sizer .val').textContent === String(v) && JSON.parse(localStorage.getItem('typist.settings.v4')).fontSize === v, fs0 + 1));
+  await p.mouse.click(...(await at(1))); await wait(100);
+  check('Type size − makes them smaller', (await fs()) === fs0);
+  await p.mouse.move(...(await at(1))); await p.mouse.down(); await wait(1500); await p.mouse.up(); await wait(100);
+  check('Holding − stops at the smallest size', (await fs()) === 14 && await ev(() => document.querySelectorAll('#sizer button')[1].disabled));
+  for (let i = 14; i < fs0; i++) await p.mouse.click(...(await at(0)));
+  await wait(100);
+}
 
 // 14 lamp + cord
 const lamp = await ev(() => { const r = document.querySelector('#lamp').getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; });

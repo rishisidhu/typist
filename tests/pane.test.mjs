@@ -193,6 +193,7 @@ check('Narrower pane shrinks the page to fit', narrow <= 560, `page ${narrow.toF
     return { inside: r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom, clear: r.top >= l.bottom || r.bottom <= l.top }; });
   check('The list is inside the pane and clear of the typing line', geo.inside && geo.clear, JSON.stringify(geo));
   for (let i = 0; i < 12; i++) await p.keyboard.press('ArrowDown');
+  check('The chosen note is announced', (await ev(() => q('#say').textContent.trim())) === 'Note 9. 13 of 23', await ev(() => q('#say').textContent));
   check('Moving down keeps the chosen note in sight', await ev(() => { const s = q('#suggest').getBoundingClientRect(), r = q('#suggest .item.sel').getBoundingClientRect(); return r.top >= s.top && r.bottom <= s.bottom && q('#suggest .item.sel .name').textContent === 'Note 9'; }));
   await type('chap');
   check('The list narrows as you type', (await rows()).join() === 'Chapter 2,Chapter 3');

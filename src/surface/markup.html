@@ -4,8 +4,8 @@
     <div id="lightIn"><div id="cone-wrap"><div id="cone"></div></div><div id="hot"></div><div id="pool"></div><div id="tube"></div></div>
     <div id="memClip"><div id="memory"></div></div>
   </div>
-  <div id="text"><div id="textIn"><div id="selLayer"></div><div id="lines"></div><div id="caret"></div></div></div>
-  <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Page" aria-multiline="true"></textarea>
+  <div id="text" aria-hidden="true"><div id="textIn"><div id="selLayer"></div><div id="lines"></div><div id="caret"></div></div></div>
+  <textarea id="input" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Typist page"></textarea>
   <div id="fx"><div id="content"></div></div>
 </div>
 
@@ -22,7 +22,7 @@
 <div id="slot" aria-hidden="true"></div>
 <div id="tguide"></div>
 
-<div id="holder" aria-label="Copy holder">
+<div id="holder" role="region" aria-label="Copy holder">
   <div class="hsheet paperish">
     <div class="hhead"><span class="htitle"></span><span class="hpp"></span></div>
     <div class="hbody"></div>
@@ -38,7 +38,7 @@
 <div id="lamp" title="Lamp"></div>
 <div id="cord" title="Focus / even light"></div>
 
-<nav id="hint">
+<nav id="hint" aria-hidden="true">
   <span data-act="sheets">Pages<i>⌘O</i></span><b>·</b><span data-act="new">New page<i>⌥⌘N</i></span><b>·</b><span data-act="settings">Settings<i>⌘.</i></span><b class="embed-only">·</b><span class="embed-only" data-act="exit">Editor<i>esc</i></span>
 </nav>
 <div id="ruler" aria-hidden="true">
@@ -47,10 +47,11 @@
   <div class="count"></div>
 </div>
 <div id="sizer" role="group" aria-label="Type size"></div>
-<div class="overlay" id="cardOv" tabindex="-1"><div id="card" class="paperish"></div></div>
-<div class="overlay" id="sheets" tabindex="-1">
+<div class="overlay" id="cardOv" tabindex="-1" role="dialog" aria-modal="true" aria-label="Settings"><div id="card" class="paperish"></div></div>
+<div class="overlay" id="sheets" tabindex="-1" role="dialog" aria-modal="true" aria-label="Pages">
   <div id="sheetRow"></div>
   <div class="foot">← → choose &nbsp;·&nbsp; return open &nbsp;·&nbsp; esc back</div>
 </div>
-<div id="toast"></div>
+<div id="toast" aria-hidden="true"></div>
+<div id="say" role="status" aria-live="polite"></div>
 <div id="panel" role="dialog" aria-label="Tuning"></div>

@@ -33,6 +33,32 @@ async function fresh(note, settings = { sound: false }, still = true) {
   await p.goto(BASE + '/', { waitUntil: 'networkidle0' }); await wait(200);
 }
 
+// ---- screen readers: the input mirrors the page and its selection
+{
+  const inp = () => ev(() => { const i = document.querySelector('#input'); return { v: i.value, a: i.selectionStart, b: i.selectionEnd }; });
+  const said = () => ev(() => document.querySelector('#say').textContent.trim());
+  await fresh('# One\n\nHello *world*\n\f\nSecond page');
+  check('The input holds the caret\'s page', JSON.stringify(await inp()) === JSON.stringify({ v: 'Second page', a: 11, b: 11 }) || (await inp()).v.trim() === 'Second page', JSON.stringify(await inp()));
+  await p.keyboard.type('!'); 
+  check('It follows typing', (await inp()).v.endsWith('Second page!') && (await inp()).a === (await inp()).v.length);
+  await combo(['Meta'], 'ArrowUp'); await wait(50);
+  check('and moves to another page with the caret', (await inp()).v.startsWith('# One\n\nHello *world*') && (await inp()).a === 0 && (await said()) === 'Page 1 of 2', JSON.stringify([await inp(), await said()]));
+  await ev(() => document.querySelector('#input').setSelectionRange(7, 12)); await wait(60);
+  check('A selection made in the input moves the page\'s selection', JSON.stringify(await sel()) === '{"anchor":7,"head":12}' && (await ev(() => document.querySelectorAll('#selLayer .sel').length)) === 1, JSON.stringify(await sel()));
+  await p.keyboard.type('J');
+  check('and typing replaces it', (await text()).includes('\nJ *world*'));
+  // As the system does for an accent: select the letter, then insert over it at once.
+  await ev(() => { const i = document.querySelector('#input'); i.setSelectionRange(7, 8); i.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'É', bubbles: true, cancelable: true })); });
+  check('A replacement takes the place of the letter', (await text()).includes('\nÉ *world*'), await text());
+  const ax = await p.accessibility.snapshot({ interestingOnly: true });
+  const flat = []; (function walk(n) { flat.push(n); (n.children || []).forEach(walk); })(ax);
+  check('A screen reader finds one text field with the text', flat.filter((n) => n.role === 'textbox').length === 1 && flat.find((n) => n.role === 'textbox').name === 'Typist page' && flat.find((n) => n.role === 'textbox').value.includes('É *world*'), JSON.stringify(flat).slice(0, 300));
+  await combo(['Meta'], 'Period'); await wait(60);
+  const a1 = await said(); await p.keyboard.press('ArrowDown'); const a2 = await said(); await p.keyboard.press('ArrowRight'); const a3 = await said();
+  check('Settings are announced', a1 === 'Eraser: Correction fluid' && a2 === 'Lamp: Focus' && a3 === 'Lamp: Even', [a1, a2, a3].join(' | '));
+  await p.keyboard.press('ArrowLeft'); await p.keyboard.press('Escape');
+}
+
 // ---- keyboard movement and selection
 await fresh('Hello world');
 await combo(['Alt'], 'ArrowLeft'); await p.keyboard.type('big ');
@@ -42,7 +68,7 @@ check('Cmd+Left goes to the line start', (await sel()).head === 0);
 await combo(['Shift'], 'ArrowRight'); await combo(['Shift'], 'ArrowRight');
 check('Shift+Right extends the selection', JSON.stringify(await sel()) === '{"anchor":0,"head":2}');
 check('Selection is drawn', (await ev(() => document.querySelectorAll('#selLayer .sel').length)) === 1);
-check('Hidden input holds the selected text for copy', await ev(() => { const i = document.querySelector('#input'); return i.value === 'He' && i.selectionStart === 0 && i.selectionEnd === 2; }));
+check('Hidden input holds the selected text for copy', await ev(() => { const i = document.querySelector('#input'); return i.value.slice(i.selectionStart, i.selectionEnd) === 'He'; }));
 await p.keyboard.type('J');
 check('Typing replaces the selection', (await text()) === 'Jllo big world');
 await combo(['Meta'], 'KeyA'); await p.keyboard.press('Backspace');

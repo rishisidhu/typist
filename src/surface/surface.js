@@ -47,7 +47,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   let hostLoaded = host.markdown != null;
   let noteMeta = EMPTY_META;
   // The page is drawn from the document model; `input` is a hidden text field that only receives
-  // keys, IME composition and the clipboard (it holds the selected text so copy and cut work natively).
+  // keys, IME composition and the clipboard, and holds the page's text for screen readers.
   const input = $('#input'), textLayer = $('#text'), textIn = $('#textIn'), linesEl = $('#lines');
   const selLayer = $('#selLayer'), caretEl = $('#caret');
   const page = $('#page'), content = $('#content'), memory = $('#memory');
@@ -143,7 +143,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function commit() { saveSettings(); apply(); }
 
   let toastTimer = 0;
+  /** Tell a screen reader something the page cannot show it. The same message twice is said twice. */
+  const sayEl = $('#say');
+  function say(msg) { sayEl.textContent = sayEl.textContent === msg ? msg + '\u00a0' : msg; }
   function toast(msg) {
+    say(msg);
     toastEl.textContent = msg; toastEl.classList.add('on');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 1400);
   }
@@ -216,6 +220,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (held) { const pg = held.page; showHeld(held.info); if (held.doc) { held.page = Math.min(pg, held.pages.length - 1); drawHeld(); } }
     layoutSheet();
     updateCaret({ instant: true });
+    syncInput();
   }
   function layoutSheet() { paginate(); applyPage(); }
 
@@ -332,7 +337,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
 
   /* ---------------- type guide + caret ---------------- */
-  let caretPos = { left: 0, top: 0, line: 0 };
+  let caretPos = { left: 0, top: 0, line: 0 }, saidPage = -1;
   // The desk in front of the paper (Paper only) lies in the same lamp light as the rest of the room.
   $('#slot').appendChild($('#lightIn').cloneNode(true));
   const pageLeft = () => page.getBoundingClientRect().left - el.getBoundingClientRect().left;
@@ -353,6 +358,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const lineChanged = caret.top !== caretPos.top;
     caretPos = caret;
     const p = pageOfLine(caret.line);
+    if (p !== saidPage) { if (saidPage >= 0) say(`Page ${p + 1} of ${pages.length}`); saidPage = p; }
     // While a page turn is running nothing else moves the paper; the turn settles on the final caret.
     let startedTurn = turning;
     if (p !== curPage && !turning) {
@@ -762,7 +768,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     pickItems = [...pageTexts(), null];
     pick = curPage;
     renderPicker();
-    sheetsOv.classList.add('open'); sheetsOv.focus();
+    sheetsOv.classList.add('open'); sheetsOv.focus(); sayPick();
   }
   function closePicker() { if (!isOpen(sheetsOv)) return; sheetsOv.classList.remove('open'); focusInput(); }
   function renderPicker() {
@@ -782,6 +788,10 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     });
     sheetRow.children[pick]?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }
+  function sayPick() {
+    const pg = pickItems[pick];
+    say(pg ? `Page ${pick + 1}, ${words(pg.text)} words${pick === curPage ? ', here' : ''}` : 'New page');
+  }
   function choosePick() {
     const pg = pickItems[pick];
     closePicker();
@@ -794,8 +804,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function pickerKey(e) {
     e.preventDefault();
     if (e.key === 'Escape' || (mod(e) && e.code === 'KeyO')) return closePicker();
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { pick = Math.min(pickItems.length - 1, pick + 1); renderPicker(); sfx.ratchet(); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { pick = Math.max(0, pick - 1); renderPicker(); sfx.ratchet(); }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { pick = Math.min(pickItems.length - 1, pick + 1); renderPicker(); sayPick(); sfx.ratchet(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { pick = Math.max(0, pick - 1); renderPicker(); sayPick(); sfx.ratchet(); }
     else if (e.key === 'Enter' || e.key === ' ') choosePick();
   }
   sheetsOv.addEventListener('click', (e) => { if (e.target === sheetsOv || e.target === sheetRow) closePicker(); });
@@ -851,14 +861,15 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   let holding = null;
   function endHold() { if (!holding) return; clearTimeout(holding.timer); const { done } = holding; holding = null; done(); }
   for (const type of ['pointerup', 'pointercancel', 'blur']) on(win, type, endHold);
-  function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sfx.key(); }
-  function openCard() { closePicker(); cardRow = 0; renderCard(); cardOv.classList.add('open'); cardOv.focus(); }
+  function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sayOpt(); sfx.key(); }
+  function sayOpt() { const o = OPTS[cardRow]; say(`${o.label}: ${o.choices.find(([v]) => v === o.get())?.[1] ?? ''}`); }
+  function openCard() { closePicker(); cardRow = 0; renderCard(); cardOv.classList.add('open'); cardOv.focus(); sayOpt(); }
   function closeCard() { if (!isOpen(cardOv)) return; cardOv.classList.remove('open'); focusInput(); }
   function cardKey(e) {
     e.preventDefault();
     if (e.key === 'Escape' || (mod(e) && e.code === 'Period')) return closeCard();
-    if (e.key === 'ArrowDown') { cardRow = (cardRow + 1) % OPTS.length; renderCard(); sfx.ratchet(); }
-    else if (e.key === 'ArrowUp') { cardRow = (cardRow + OPTS.length - 1) % OPTS.length; renderCard(); sfx.ratchet(); }
+    if (e.key === 'ArrowDown') { cardRow = (cardRow + 1) % OPTS.length; renderCard(); sayOpt(); sfx.ratchet(); }
+    else if (e.key === 'ArrowUp') { cardRow = (cardRow + OPTS.length - 1) % OPTS.length; renderCard(); sayOpt(); sfx.ratchet(); }
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const o = OPTS[cardRow], dir = e.key === 'ArrowRight' ? 1 : -1;
       const i = o.choices.findIndex(([v]) => v === o.get());
@@ -873,13 +884,34 @@ export function createSurface({ mount, shadow = false, host = {} }) {
      effects are drawn afterwards in overlay layers. */
   let composing = false, composition = null;
 
-  /** Keep the hidden input holding the selected text, so the system's copy and cut find it. */
+  /* The hidden input mirrors the caret's page, with the same selection. A screen reader reads and
+     moves through it as through any text field, and the system's copy and cut find the selection.
+     `mirror` is where the mirrored text starts in the document and the selection last set. */
+  const mirror = { base: 0, a: 0, b: 0 };
   function syncInput() {
     if (composing) return;
     const a = selFrom(), b = selTo();
-    const t = b > a && b - a <= 2e6 ? ms.slice(a, b) : '';
+    const [l0, l1] = pages[pageOfLine(ms.posOf(sel.head).line)] ?? [0, ms.lineCount];
+    let from = ms.line(l0).start, to = ms.line(l1 - 1).end;
+    if (b - a <= 2e6) { from = Math.min(from, a); to = Math.max(to, b); } else { from = a; to = a; }
+    const t = ms.slice(from, to);
     if (input.value !== t) input.value = t;
-    if (t && activeEl() === input) input.setSelectionRange(0, t.length);
+    mirror.base = from; mirror.a = a - from; mirror.b = Math.min(b, to) - from;
+    if (activeEl() !== input) return;
+    input.setSelectionRange(mirror.a, mirror.b, sel.head < sel.anchor ? 'backward' : 'forward');
+    // The input is one pixel wide at the caret: scroll its own caret there, so that input method
+    // windows open in the right place.
+    const before = t.slice(0, sel.head - from), row = before.lastIndexOf('\n') + 1;
+    input.scrollTop = (before.split('\n').length - 1) * LH;
+    input.scrollLeft = (before.length - row) * CW;
+  }
+  /** Follow a selection made in the input itself, by a screen reader or the system. */
+  function adoptSelection() {
+    if (composing || mouseDown || activeEl() !== input) return;
+    const { selectionStart: a, selectionEnd: b } = input;
+    if (a === mirror.a && b === mirror.b) return;
+    const back = input.selectionDirection === 'backward';
+    setSel(mirror.base + (back ? b : a), mirror.base + (back ? a : b));
   }
 
   /** Move the selection. The caret's line rolls onto the roller unless the mouse is still down. */
@@ -982,6 +1014,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (t === 'insertCompositionText') return;   // the input method works in the hidden input; see below
     e.preventDefault();
     if (pasting) flushPaste();
+    adoptSelection();   // a replacement (an accent, dictation) first selects what it replaces
     const data = e.data ?? e.dataTransfer?.getData('text/plain') ?? '';
     if (t === 'insertText' || t === 'insertReplacementText') { if (data) insertText(data.replace(/\r\n?/g, '\n')); }
     else if (t === 'insertLineBreak' || t === 'insertParagraph') insertText('\n');
@@ -1022,8 +1055,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const end = c.from + t.length;
     sel = { anchor: end, head: end };
     if (t || c.removed) hist.record({ from: c.from, removed: c.removed, inserted: t }, c.before, { ...sel }, 'other', win.performance.now());
-    input.value = '';
-    saveText(); paginate(); render();
+    saveText(); paginate(); render(); syncInput();
     updateCaret({ fast: true, holdGuide: true });
     const last = end > c.from ? ms.boxes(ms.prevBoundary(end), end).map(px)[0] : null;
     if (last && last.ch.trim()) strike(last); else guideAfter(0);
@@ -1031,6 +1063,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     updateSuggest(!!t);
   });
   input.addEventListener('input', () => { if (!composing) syncInput(); });
+  for (const type of ['select', 'selectionchange']) input.addEventListener(type, adoptSelection);
   input.addEventListener('focus', () => { el.classList.add('focused'); syncInput(); });
   input.addEventListener('blur', () => { el.classList.remove('focused'); closeSuggest(); });
 
@@ -1134,6 +1167,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     markSuggest();
   }
   function markSuggest() {
+    const it = suggest.items[suggest.index];
+    if (it) say(`${it.label}${it.detail ? ', ' + it.detail : ''}. ${suggest.index + 1} of ${suggest.items.length}`);
     [...slip.children].forEach((row, i) => {
       row.classList.toggle('sel', i === suggest.index);
       row.setAttribute('aria-selected', String(i === suggest.index));
@@ -1275,6 +1310,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       hBody.classList.add('empty');
       hBody.textContent = 'This file cannot be shown here.';
     }
+    say(info.kind === 'missing' ? hBody.textContent : `${info.title}, on the copy holder${held.pages.length > 1 ? `, page ${held.page + 1} of ${held.pages.length}` : ''}`);
     button('Open in a tab', () => { closeHolder(); host.openInTab?.(info.target); });
     focusInput();
   }
@@ -1618,7 +1654,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   for (const [x, dir] of [[bigger, 1], [smaller, -1]]) hold(x, () => {
     const v = Math.max(FS_MIN, Math.min(FS_MAX, S.fontSize + dir));
     clearTimeout(hintTimer);
-    if (v !== S.fontSize) { S.fontSize = v; apply(); sfx.ratchet(); }
+    if (v !== S.fontSize) { S.fontSize = v; apply(); sfx.ratchet(); say(`Type size ${v}`); }
   }, () => { saveSettings(); showHint(1800); focusInput(); });
   // Declared as a function so apply() can call it before this section has run.
   function renderSizer() {
@@ -1684,7 +1720,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       hostLoaded = true;
       if (ms.length !== n.text.length || ms.text() !== n.text) {
         flushPaste();
-        closeSuggest();
+        closeSuggest(); saidPage = -1;
         ms = new Doc(n.text, ms.cols); hist.clear(); memory.innerHTML = '';
         sel = { anchor: n.text.length, head: n.text.length };
       } else if (first) sel = { anchor: n.text.length, head: n.text.length };
@@ -1726,7 +1762,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     newPage: () => { focusInput(); newPage(); },
     toggleEraser,
     /** Move the margins: 1 for longer lines, -1 for shorter. */
-    moveMargins(dir) { setCols(pageCols() + dir * 2); saveSettings(); showHint(1800); },
+    moveMargins(dir) { setCols(pageCols() + dir * 2); say(`${pageCols()} letters a line`); saveSettings(); showHint(1800); },
     toggleFullscreen,
     destroy() {
       if (destroyed) return;

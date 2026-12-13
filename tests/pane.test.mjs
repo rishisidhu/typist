@@ -167,6 +167,16 @@ check('Narrower pane shrinks the page to fit', narrow <= 560, `page ${narrow.toF
   check('Clicking text elsewhere puts the holder down and places the caret', !(await ev(() => q('#holder').classList.contains('open'))) && (await ev(() => surface.selection().head)) <= 1);
 }
 
+// A theme's inherited styles do not reach the page
+{
+  const geo = () => ev(() => JSON.stringify(['#lines .line', '#hint', '#hint span', '#page'].map((s) => { const n = q(s), r = n.getBoundingClientRect(), c = getComputedStyle(n); return [r.left, r.top, r.width, r.height, c.color, c.font, c.letterSpacing, c.direction]; })));
+  await ev(() => { surface.load('Plain text here'); }); await wait(100);
+  const before = await geo();
+  await ev(() => { document.body.style.cssText += ';color:#eee;color-scheme:dark;direction:rtl;font:italic 700 23px/3 Georgia;letter-spacing:3px;word-spacing:9px;text-align:right;text-transform:uppercase;text-indent:20px;white-space:nowrap'; }); await wait(200);
+  check('A theme\'s inherited styles do not reach the page', (await geo()) === before);
+  await ev(() => { for (const k of ['color', 'color-scheme', 'direction', 'font', 'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'text-indent', 'white-space']) document.body.style.removeProperty(k); });
+}
+
 // Suggestions while a [[link]] is typed
 {
   const open = () => ev(() => q('#suggest').classList.contains('open'));

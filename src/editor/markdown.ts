@@ -79,11 +79,12 @@ const INLINE_RE = new RegExp([
   /(`+)([^`]|[^`].*?[^`])\1(?!`)/.source,                          // 1-2 `code`
   /(!?)\[\[([^\]\n|]+?)(?:\|([^\]\n]+?))?\]\]/.source,              // 3-5 [[target|label]]
   /(!?)\[((?:[^\][]|\[[^\]]*\])+)\]\(([^()\s]*(?:\([^()\s]*\))?[^()\s]*)(?:\s+"[^"]*")?\)/.source,  // 6-8 [text](url)
-  /\*\*(?=\S)([\s\S]*?\S)\*\*/.source,                              // 9 **strong**
-  /(?<![\p{L}\p{N}])__(?=\S)([\s\S]*?\S)__(?![\p{L}\p{N}])/u.source,  // 10 __strong__
-  /\*(?=[^\s*])([\s\S]*?[^\s*])\*/.source,                          // 11 *emphasis*
-  /(?<![\p{L}\p{N}])_(?=[^\s_])([\s\S]*?[^\s_])_(?![\p{L}\p{N}])/u.source,  // 12 _emphasis_
-  /~~(?=\S)([\s\S]*?\S)~~/.source,                                  // 13 ~~strike~~
+  /\*\*\*(?=[^\s*])([\s\S]*?[^\s*])\*\*\*/.source,                  // 9 ***strong emphasis***
+  /\*\*(?=\S)([\s\S]*?\S)\*\*(?!\*)/.source,                        // 10 **strong**
+  /(?<![\p{L}\p{N}])__(?=\S)([\s\S]*?\S)__(?![\p{L}\p{N}])/u.source,  // 11 __strong__
+  /\*(?=[^\s*])([\s\S]*?[^\s*])\*/.source,                          // 12 *emphasis*
+  /(?<![\p{L}\p{N}])_(?=[^\s_])([\s\S]*?[^\s_])_(?![\p{L}\p{N}])/u.source,  // 13 _emphasis_
+  /~~(?=\S)([\s\S]*?\S)~~/.source,                                  // 14 ~~strike~~
 ].join('|'), 'gu');
 
 /** Styles inside [from, to) of `text`, appended to `st`. */
@@ -106,9 +107,13 @@ function inline(text: string, from: number, to: number, st: ParaStyle): void {
       st.hidden.push([a, t0], [t1, b]);
       st.marks.push({ from: t0, to: t1, mark: 'link', target: m[8] });
       inline(text, t0, t1, st);
+    } else if (m[9] !== undefined) {                            // ***strong emphasis***
+      st.hidden.push([a, a + 3], [b - 3, b]);
+      st.marks.push({ from: a + 3, to: b - 3, mark: 'strong' }, { from: a + 3, to: b - 3, mark: 'em' });
+      inline(text, a + 3, b - 3, st);
     } else {
-      const strong = m[9] !== undefined || m[10] !== undefined;
-      const mark = strong ? 'strong' : m[13] !== undefined ? 'strike' : 'em';
+      const strong = m[10] !== undefined || m[11] !== undefined;
+      const mark = strong ? 'strong' : m[14] !== undefined ? 'strike' : 'em';
       const len = mark === 'em' ? 1 : 2;
       st.hidden.push([a, a + len], [b - len, b]);
       st.marks.push({ from: a + len, to: b - len, mark });

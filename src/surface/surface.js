@@ -286,16 +286,16 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   let roll = null, mouseDown = false, scrollY = 0;
   function rollTo(lineTopPx, dur) {
     const target = Math.max(0, lineTopPx - TYPE_Y);
-    if (roll) cancelAnimationFrame(roll.raf);
+    if (roll) win.cancelAnimationFrame(roll.raf);
     if (!S.motion || dur <= 0 || Math.abs(target - scrollY) < 1) { roll = null; setScroll(target); return; }
-    const from = scrollY, t0 = performance.now();
+    const from = scrollY, t0 = win.performance.now();
     roll = { raf: 0 };
     const step = (now) => {
       const t = Math.min(1, (now - t0) / dur), e = 1 - (1 - t) ** 3;
       setScroll(from + (target - from) * e);
-      if (t < 1) roll.raf = requestAnimationFrame(step); else roll = null;
+      if (t < 1) roll.raf = win.requestAnimationFrame(step); else roll = null;
     };
-    roll.raf = requestAnimationFrame(step);
+    roll.raf = win.requestAnimationFrame(step);
   }
   function setScroll(y) { scrollY = y; syncLayers(); }
   function syncLayers() {
@@ -379,7 +379,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     e.preventDefault();
     // Ignore scrolling during a page turn and for a fixed moment after it (trackpad momentum).
     // The window is never extended by further events, so continued scrolling resumes on its own.
-    if (turning || performance.now() < wheelQuietUntil) { wheelAcc = 0; return; }
+    if (turning || win.performance.now() < wheelQuietUntil) { wheelAcc = 0; return; }
     wheelAcc += e.deltaMode === 1 ? e.deltaY * LH : e.deltaY;
     const step = LH * 1.25;
     let n = 0;
@@ -430,11 +430,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   const pressedAt = {};
   function keyDown(code) {
     const k = keyEls[code]; if (!k) return;
-    k.classList.add('down'); pressedAt[code] = performance.now();
+    k.classList.add('down'); pressedAt[code] = win.performance.now();
   }
   function keyUp(code) {
     const k = keyEls[code]; if (!k) return;
-    const held = performance.now() - (pressedAt[code] || 0);
+    const held = win.performance.now() - (pressedAt[code] || 0);
     setTimeout(() => k.classList.remove('down'), Math.max(0, 70 - held));   // a tap is always visible
   }
   function tapKey(code) { keyDown(code); keyUp(code); }
@@ -712,7 +712,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     outs.forEach((x) => x.cancel());
     await Promise.all(ins.map((x) => x.finished));
     turning = false;
-    wheelQuietUntil = performance.now() + 300;
+    wheelQuietUntil = win.performance.now() + 300;
     updateCaret({ instant: true });
     if (!el.querySelector('.overlay.open')) focusInput();
   }
@@ -874,7 +874,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const end = from + text.length;
     sel = { anchor: end, head: end };
     goalCol = null;
-    hist.record({ from, removed, inserted: text }, before, { ...sel }, kind, performance.now());
+    hist.record({ from, removed, inserted: text }, before, { ...sel }, kind, win.performance.now());
     afterEdit(from, removed.length, text, gone);
     updateSuggest(kind === 'type');
   }
@@ -990,7 +990,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     composition = null; composing = false;
     const end = c.from + t.length;
     sel = { anchor: end, head: end };
-    if (t || c.removed) hist.record({ from: c.from, removed: c.removed, inserted: t }, c.before, { ...sel }, 'other', performance.now());
+    if (t || c.removed) hist.record({ from: c.from, removed: c.removed, inserted: t }, c.before, { ...sel }, 'other', win.performance.now());
     input.value = '';
     saveText(); paginate(); render();
     updateCaret({ fast: true, holdGuide: true });
@@ -1342,7 +1342,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   let pasting = null;
   function flushPaste() {
     if (!pasting) return;
-    cancelAnimationFrame(pasting.raf);
+    win.cancelAnimationFrame(pasting.raf);
     const rest = pasting.text.slice(pasting.i); pasting = null;
     if (rest) insertText(rest, 'paste');
     hist.seal();
@@ -1363,7 +1363,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       insertText(chunk, 'paste');
       tapChar(lastKey);
       if (pasting && pasting.n++ % 3 === 0) sfx.key();
-      if (pasting && pasting.i < pasting.text.length) pasting.raf = requestAnimationFrame(step);
+      if (pasting && pasting.i < pasting.text.length) pasting.raf = win.requestAnimationFrame(step);
       else { pasting = null; hist.seal(); }
     };
     step();
@@ -1660,8 +1660,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       resizeObs.disconnect();
       cleanups.forEach((f) => f());
       clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer); clearTimeout(dimTimer); clearTimeout(suggest.timer);
-      if (roll) cancelAnimationFrame(roll.raf);
-      if (pasting) cancelAnimationFrame(pasting.raf);
+      if (roll) win.cancelAnimationFrame(roll.raf);
+      if (pasting) win.cancelAnimationFrame(pasting.raf);
       if (ac) ac.close();
       styleEl.remove(); el.remove();
     },

@@ -18,9 +18,9 @@
 /* The surface fills its container. Containment makes the container the reference for
    fixed-position layers, and container units (cqw, cqh) size everything to it. */
 .typist {
-  position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--room);
+  all: initial; direction: ltr;   /* nothing is inherited from the host's theme */
+  display: block; position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--room);
   contain: strict; container-type: size;
-  line-height: normal; text-align: left;
 }
 .typist, .typist * { box-sizing: border-box; }
 

@@ -21,6 +21,15 @@ test('links show only their label', () => {
   assert.deepEqual(styleParagraph(t, false).marks.map((m) => m.target), ['Chapter 2', 'Notes', 'obsidian://show-plugin?id=x']);
 });
 
+test('strong and emphasis together', () => {
+  for (const [t, strong, em] of [['a ***both*** b', 'both', 'both'], ['**bold *em***', 'bold *em*', 'em'], ['***em* bold**', '*em* bold', 'em']]) {
+    const st = styleParagraph(t, false), of = (k) => st.marks.filter((m) => m.mark === k).map((m) => t.slice(m.from, m.to));
+    assert.deepEqual([of('strong'), of('em')], [[strong], [em]], t);
+    const shown = [...t].filter((_, i) => !st.hidden.some(([a, b]) => a <= i && i < b)).join('');
+    assert.ok(!shown.includes('*'), shown);
+  }
+});
+
 test('emphasis, strong and strike-through lose their markers', () => {
   const t = '**bold** and *em* and _under_ and ~~gone~~';
   assert.equal(shown(t), 'bold and em and under and gone');

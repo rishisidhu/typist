@@ -43,8 +43,26 @@ export class TypistView extends TextFileView {
     this.plugin.typistLeaves.add(this.leaf);
     this.contentEl.empty();
     this.contentEl.addClass('typist-host');
+    this.mountSurface();
+    // Moving the tab to a pop-out window (or back) moves the page to another document, with its own
+    // events and clock, so the surface is built again there with the same text and caret.
+    this.register(this.contentEl.onWindowMigrated(() => {
+      const old = this.surface;
+      if (!old) return;
+      const markdown = old.getMarkdown(), { anchor, head } = old.selection();
+      old.destroy();
+      this.contentEl.empty();
+      const surface = this.mountSurface();
+      if (markdown === null) return;
+      surface.load(markdown, this.plugin.settings);
+      surface.select(anchor, head);
+      surface.focus();
+    }));
+  }
+
+  private mountSurface(): Surface {
     const mount = this.contentEl.createDiv({ cls: 'typist-mount' });
-    this.surface = createSurface({
+    return this.surface = createSurface({
       mount,
       shadow: true,
       host: {

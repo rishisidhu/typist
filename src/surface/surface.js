@@ -867,9 +867,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
    * Replace [from, to) with `text`, record it for undo and strike it onto the page.
    * kind: 'type' | 'delete' | 'paste' | 'other' (how undo groups it).
    */
-  function edit(from, to, text, kind = 'other') {
+  function edit(from, to, text, kind = 'other', { whiteOut = true } = {}) {
     const before = { ...sel };
-    const gone = to > from && S.motion ? ms.boxes(from, to).map(px) : null;   // where the removed letters were
+    const gone = whiteOut && to > from && S.motion ? ms.boxes(from, to).map(px) : null;   // where the removed letters were
     const removed = ms.replace(from, to, text);
     const end = from + text.length;
     sel = { anchor: end, head: end };
@@ -1133,8 +1133,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     closeSuggest();
     const label = q.next !== 'label' && it.alias ? '|' + it.alias : '';
     hist.seal();
-    if (q.next === 'label') { suggest.dismissed = q.from; edit(q.from, q.to, it.target); }
-    else edit(q.from, q.to + (q.next === 'close' ? 2 : 0), it.target + label + ']]');
+    if (q.next === 'label') { suggest.dismissed = q.from; edit(q.from, q.to, it.target, 'other', { whiteOut: false }); }
+    else edit(q.from, q.to + (q.next === 'close' ? 2 : 0), it.target + label + ']]', 'other', { whiteOut: false });   // the name is completed, not corrected
   }
   function suggestKey(e) {
     if (mod(e) || e.altKey || e.shiftKey) return false;

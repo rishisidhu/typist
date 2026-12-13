@@ -26,7 +26,8 @@ const STUB = `
     unload() { this.onunload(); this.cleanups.forEach((f) => f()); }
   }
   export class Scope { register() {} }
-  export class Notice {}
+  export const addIcon = () => {};
+export class Notice {}
   export const normalizePath = (p) => p, parseLinktext = () => ({}), parseFrontMatterAliases = () => null,
     prepareFuzzySearch = () => () => null, stripHeadingForLink = (h) => h;
 `;

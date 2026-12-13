@@ -1,3 +1,5 @@
+<img src="docs/images/logo.svg" width="112" alt="Typist logo: a sheet with a T on it, coming up out of a teak roller">
+
 # Typist
 
 A distraction-free writing surface that behaves like a typewriter. The page sits on a roller,
@@ -14,7 +16,7 @@ enable it. Until it is listed there, download `main.js`, `manifest.json` and `st
 latest release into `.obsidian/plugins/typist/` in your vault, and enable **Typist** under
 **Settings → Community plugins**.
 
-To start, open a note and click the keyboard icon in the ribbon, run the command **Typist: Open
+To start, open a note and click the Typist icon (a sheet on a roller) in the ribbon, run the command **Typist: Open
 current note**, or choose **Open in Typist** from a file's menu. Esc returns to the normal editor.
 
 ## Using it

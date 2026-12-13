@@ -1,6 +1,6 @@
-import { MarkdownView, Notice, Plugin, TFile, WorkspaceLeaf, type ViewState } from 'obsidian';
+import { addIcon, MarkdownView, Notice, Plugin, TFile, WorkspaceLeaf, type ViewState } from 'obsidian';
 import type { Settings } from './surface/surface.js';
-import { ICON, TypistView, VIEW_TYPE } from './view';
+import { ICON, ICON_SVG, TypistView, VIEW_TYPE } from './view';
 
 /** A manuscript that was in the machine before "Type on this". */
 interface Manuscript { path: string; selection: { anchor: number; head: number } | null }
@@ -43,6 +43,7 @@ export default class TypistPlugin extends Plugin {
   async onload(): Promise<void> {
     this.settings = ((await this.loadData()) as Settings | null) ?? {};
 
+    addIcon(ICON, ICON_SVG);
     this.registerView(VIEW_TYPE, (leaf) => new TypistView(leaf, this));
 
     // A tab showing Typist keeps showing Typist: a note opened in it from the file list, a link,

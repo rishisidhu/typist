@@ -6,7 +6,11 @@ import { createSurface, type LinkedNote, type LinkSuggestion, type Surface } fro
 import type TypistPlugin from './main';
 
 export const VIEW_TYPE = 'typist';
-export const ICON = 'keyboard';
+export const ICON = 'typist-roller';
+/** The logo in one colour, for a 100 by 100 box: a sheet with a T on it, coming up out of the roller. */
+export const ICON_SVG = `<g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M18 62V12a4 4 0 0 1 4-4h56a4 4 0 0 1 4 4v50"/><path d="M35 36v-8h30v8M50 28v30"/>
+<path d="M14 80h72" stroke-width="18"/><path d="M5 70v20M95 70v20"/></g>`;
 
 /** The most notes or headings listed while a link is typed. */
 const MAX_SUGGESTIONS = 30;

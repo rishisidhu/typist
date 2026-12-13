@@ -6,6 +6,8 @@ the current line is always the one being typed, and every keystroke is struck on
 Typist is an Obsidian plugin (in development) with a standalone browser page built from the
 same source.
 
+![A teak typewriter under a lamp, with the first lines of a chapter on the paper](docs/images/typewriter.jpg)
+
 ## Building
 
 ```sh
@@ -17,6 +19,8 @@ npm run build
 | --- | --- |
 | `dist/obsidian/typist/` | The Obsidian plugin: `main.js`, `manifest.json`, `styles.css` |
 | `dist/web/index.html` | Standalone page; open it in a Chromium-based browser |
+
+`npm run screenshots` takes this page's pictures again (it needs Chrome).
 
 ## Using it
 
@@ -33,7 +37,7 @@ npm run build
 The left roller knob opens the pages, the right knob opens settings, the lever starts a new page,
 and the lamp switches the light. Scrolling turns the roller: it moves the cursor line by line and
 the paper follows. Moving the mouse shows a shortcut bar and, on the left edge, + and − for the type size;
-typing hides both.
+typing hides them.
 
 ## Markdown on the paper
 
@@ -47,7 +51,12 @@ their text; `---` is typed across the page. The note itself is never changed.
 
 **Full** shows the whole teak typewriter, **Roller only** just the roller, and **Paper only** a sheet
 coming up through a slot in the desk. The typing line is at eye level in all three, so the first
-line of a new page is in front of you rather than at the bottom of the screen.
+line of a new page is in front of you rather than at the bottom of the screen. Changing the machine
+changes nothing else.
+
+| Roller only | Paper only |
+| --- | --- |
+| ![Only the wooden roller below the paper](docs/images/roller.jpg) | ![A full-width sheet coming up through a slot in the desk](docs/images/paper.jpg) |
 
 Moving the mouse shows a **ruler** under the typing line with a margin stop at each end of the text.
 Drag a stop to change how many letters fit on a line, from 30 up to the full width of the window;
@@ -56,6 +65,8 @@ out, the page follows the window as you resize it. If the window is too narrow f
 chose, the line is shorter until there is room. A page is always 40 lines, so longer lines mean
 fewer pages; page breaks you put in yourself stay where they are. The commands **Move margins out**
 and **Move margins in** do the same from the keyboard.
+
+![The ruler under the typing line, with a margin stop at each end](docs/images/ruler.jpg)
 
 The + and − at the left edge change the size of the letters, and nothing else.
 
@@ -84,12 +95,23 @@ matched too, and `#` after a note's name lists its headings. Up and Down choose,
 writes the link, Esc closes the list. A name with no match is offered as a new note: the link is
 written, and the note is created only when you ask for it from the copy holder.
 
+![A list of two matching notes under the typing line](docs/images/links.jpg)
+
 Click a link that is shown in typed form and the note appears on the copy holder beside the
 machine; you keep typing. Scroll over the holder (or hold the pointer there and use the arrow
 keys) to turn its pages. **Type on this** puts that note in the machine; **Cmd+[** brings back
 the one before, at the same place. A link to a note that does not exist shows a card with
 **Create note**. Option-click opens the note in an ordinary tab. Esc puts the holder down.
 On the paragraph being typed, a click edits the link instead.
+
+![A linked note on the copy holder beside the typewriter](docs/images/copy-holder.jpg)
+
+## Accessibility
+
+A screen reader finds the page as one text field holding the current page's text, and reads, spells
+and moves through it as usual. Page changes, settings, the page list, link suggestions and the copy
+holder are announced. Everything on the machine can also be done from the keyboard or the command
+palette. With **Reduce motion** on in the system settings, nothing moves.
 
 ## Documents and pages
 

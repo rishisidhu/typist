@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "screenshots": "npm run build && node scripts/screenshots.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run typecheck && npm run build && node --test tests/document.test.mjs tests/layout.test.mjs tests/markdown.test.mjs tests/links.test.mjs tests/plugin.test.mjs && node tests/features.test.mjs && node tests/editor.test.mjs && node tests/pane.test.mjs",
     "install:obsidian": "node scripts/install-obsidian.mjs"

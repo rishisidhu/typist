@@ -171,9 +171,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     root.setProperty('--lh', LH + 'px');
     measureCW();
     // the typing line is fixed on screen; the roller sits right under it
-    TYPE_Y = S.machine === 'full' ? Math.round(H() * S.typeLine)
-      : S.machine === 'roller' ? H() - 20 - 3 - LH   // the 20px roller touches the bottom edge
-      : H() - Math.round(LH * 1.9);   // paper only: the live line sits at the bottom of the screen
+    TYPE_Y = Math.round(H() * S.typeLine);   // at eye level, and the same for every machine setting
     PAD = TYPE_Y;
     ROLLER_Y = TYPE_Y + LH + 3;
     root.setProperty('--roller-top', ROLLER_Y + 'px');
@@ -456,7 +454,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const r = page.getBoundingClientRect(), box = el.getBoundingClientRect();
     const cx = r.left - box.left + c.left + c.width / 2;
     const hitTop = r.top - box.top + c.top - scrollY + LH * .5 - 7;  // slug centred on the letter at impact
-    const len = ROLLER_Y + 40 - hitTop;                          // bar foot stays hidden in the machine
+    const len = ROLLER_Y + (S.machine === 'roller' ? 18 : 40) - hitTop;   // bar foot stays hidden in the machine
     const travel = Math.min(LH * S.tapDepth, ROLLER_Y - hitTop + 8);  // at rest the slug is just behind the roller
     bar.getAnimations().forEach((a) => a.cancel());   // a new key always wins: no backlog
     bar.classList.toggle('white', white);

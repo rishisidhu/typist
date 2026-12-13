@@ -219,6 +219,7 @@ check('Text survives reload', (await text()) === saved);
 check('Saved markdown uses the page-break div', (await ev(() => localStorage.getItem('typist.doc'))).includes('page-break-after: always'));
 
 // 18 machine modes
+const lineY = {};
 for (const m of ['roller', 'paper', 'full']) {
   await ev((m) => { const s = JSON.parse(localStorage.getItem('typist.settings.v4')); s.machine = m; localStorage.setItem('typist.settings.v4', JSON.stringify(s)); }, m);
   await p.reload({ waitUntil: 'networkidle0' }); await wait(400);
@@ -227,11 +228,13 @@ for (const m of ['roller', 'paper', 'full']) {
     const animate = bar.animate.bind(bar); bar.animate = (...a) => { window.__taps++; return animate(...a); }; });
   await p.keyboard.type('m'); await wait(60);
   const st = await ev(() => ({ cls: document.querySelector('.typist').className, bar: window.__taps,
-    rollerBottom: document.querySelector('#machine .roller').getBoundingClientRect().bottom }));
-  if (m === 'roller') check('Roller only: bar sits on the bottom edge', Math.abs(st.rollerBottom - 800) < 1, `bottom ${st.rollerBottom}`);
+    lineY: document.querySelector('#input').getBoundingClientRect().top / innerHeight }));
+  lineY[m] = st.lineY;
   check(`Machine mode "${m}" applies and typebar taps`, (m === 'full' ? !/machine-/.test(st.cls) : st.cls.includes('machine-' + m)) && st.bar > 0);
   await p.keyboard.press('Backspace'); await wait(400);
 }
+check('The typing line is at eye level, at the same height in every mode', lineY.full > .4 && lineY.full < .65
+  && Math.abs(lineY.roller - lineY.full) < .002 && Math.abs(lineY.paper - lineY.full) < .002, JSON.stringify(lineY));
 console.log(results.join('\n'));
 console.log('page errors:', errs.length ? errs : 'none');
 await b.close();

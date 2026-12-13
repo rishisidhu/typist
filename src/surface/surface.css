@@ -241,17 +241,17 @@
 .typist.machine-roller #machine .knob { top: -3px; width: 26px; height: 26px; border-radius: 7px; }
 .typist.machine-roller #machine .knob.l { left: 2px; } .typist.machine-roller #machine .knob.r { right: 2px; }
 .typist.machine-roller #machine .lever { right: 13px; top: -40px; }
-/* Paper only: no machine; the typebar and guide rise from the bottom edge of the screen. */
+/* Paper only: no machine; the paper, the typebar and the guide come up through a slot in a pale desk. */
+#slot { display: none; }
+.typist.machine-paper #slot {
+  display: block; position: fixed; left: 0; right: 0; top: var(--roller-top); bottom: 0; z-index: 3;
+  background: linear-gradient(to bottom, #cfc7b9 0, #ddd6c9 5px, #e0d9cd 40%, #d6cec1 100%);
+  box-shadow: 0 -1px 0 rgba(60,50,38,.35), 0 -5px 9px rgba(40,32,22,.16), inset 0 1px 0 rgba(255,255,255,.5);
+}
 .typist.machine-paper #machine { display: none; }
 .typist.machine-paper #page { width: 100cqw; }
 .typist.machine-paper #sheet { box-shadow: none; border-radius: 0; }
 .typist.machine-paper #hint, .typist.machine-paper #toast { color: rgba(38,34,29,.55); }
-/* Paper only: the typing line is near the bottom edge, so the shortcut row moves to the top right,
-   clear of the text and the lamp. */
-.typist.machine-paper #hint, .typist.machine-paper #toast { top: 18px; bottom: auto; left: auto; right: 22px; translate: none; }
-.typist.machine-paper #toast { top: 40px; }
-/* Roller only: the bar is the bottom edge, so hints sit on the bar itself. */
-.typist.machine-roller #hint, .typist.machine-roller #toast { bottom: 5px; }
 .typist.machine-paper #hint span:hover { color: rgba(38,34,29,.9); }
 /* Paper lever (right side): pulling it replaces the sheet. */
 #machine .lever {
@@ -336,11 +336,11 @@
   mask-composite: intersect;
   transition: background .4s;
 }
-/* The pool of light on the typing line. Paper only puts the typing line at the bottom of the
-   screen, so there the pool reaches up the whole page; otherwise the text just typed would sit in
-   a dark band between the lamp's cone and the pool. */
+/* The pool of light on the typing line. Paper only has no dark room behind the sheet, so there the
+   pool reaches up the whole page; otherwise the text would sit in a dark band between the lamp's
+   cone and the pool. */
 .typist { --pool-rx: .42; --pool-ry: 48cqh; }
-.typist.machine-paper { --pool-rx: .6; --pool-ry: 125cqh; }
+.typist.machine-paper { --pool-rx: .6; --pool-ry: 95cqh; }
 /* Spot vs wide: the wide lamp is a long tube that lights the page evenly. */
 .typist { --lamp-half: 43px; }
 .typist.lamp-wide { --lamp-half: min(40cqw, 620px); }

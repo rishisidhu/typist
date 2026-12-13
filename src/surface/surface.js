@@ -208,6 +208,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     } else PADL = CW * border();
     sheet.style.setProperty('--side', PADL + 'px');
     renderSizer();
+    renderRuler();
     if (master) master.gain.value = S.volume;
     lineKeys.fill(null);   // geometry changed: draw every line again
     if (suggestOpen()) placeSuggest();
@@ -809,10 +810,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       set: (v) => { S.inkMemory = v === 'keep'; } },
     { label: 'Machine', get: () => S.machine, choices: [['full', 'Full'], ['roller', 'Roller only'], ['paper', 'Paper only']],
       set: (v) => { S.machine = v; } },
-    // Where the margin stops are, as letters per line. At the far end the page follows the window.
-    { label: 'Margins', min: () => COLS_MIN, max: maxCols, step: 2, get: () => pageCols(),
-      text: () => `${pageCols()} letters a line`,
-      set: (v) => { S.columns = v < maxCols() ? v : v > COLS ? 0 : COLS; } },
   ];
   let cardRow = 0;
   function renderCard() {
@@ -821,16 +818,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       const row = doc.createElement('div'); row.className = 'opt' + (r === cardRow ? ' sel' : '');
       const lbl = doc.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
       const ch = doc.createElement('span');
-      if (o.max) {
-        // Changed in place, so a held button keeps repeating.
-        ch.className = 'steps';
-        const val = doc.createElement('span'), less = stepButton('\u2212', 'Shorter lines'), more = stepButton('+', 'Longer lines');
-        const show = () => { val.textContent = o.text(); less.disabled = o.get() <= o.min(); more.disabled = o.get() >= o.max(); };
-        const go = (dir) => { cardRow = r; stepOpt(o, dir); show(); };
-        hold(less, () => go(-1), saveSettings); hold(more, () => go(1), saveSettings);
-        show();
-        ch.append(less, val, more);
-      } else for (const [v, t] of o.choices) {
+      for (const [v, t] of o.choices) {
         const c = doc.createElement('span'); c.className = 'choice' + (o.get() === v ? ' on' : ''); c.textContent = t;
         c.addEventListener('click', () => { cardRow = r; setOpt(o, v); });
         ch.appendChild(c);
@@ -839,12 +827,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     });
     const f = doc.createElement('div'); f.className = 'foot'; f.textContent = '↑ ↓ choose  ·  ← → change  ·  esc close';
     card.appendChild(f);
-  }
-  function stepOpt(o, dir) {
-    const v = Math.max(o.min(), Math.min(o.max(), o.get() + dir * o.step));
-    if (v === o.get()) return;
-    cardOv.classList.add('peek');   // clear the view of the page behind the card
-    o.set(v); apply(); sfx.ratchet();
   }
   function stepButton(sign, title) {
     const x = doc.createElement('button'); x.type = 'button'; x.textContent = sign; x.title = title; x.tabIndex = -1;
@@ -867,7 +849,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function endHold() { if (!holding) return; clearTimeout(holding.timer); const { done } = holding; holding = null; done(); }
   for (const type of ['pointerup', 'pointercancel', 'blur']) on(win, type, endHold);
   function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sfx.key(); }
-  function openCard() { closePicker(); cardRow = 0; cardOv.classList.remove('peek'); renderCard(); cardOv.classList.add('open'); cardOv.focus(); }
+  function openCard() { closePicker(); cardRow = 0; renderCard(); cardOv.classList.add('open'); cardOv.focus(); }
   function closeCard() { if (!isOpen(cardOv)) return; cardOv.classList.remove('open'); focusInput(); }
   function cardKey(e) {
     e.preventDefault();
@@ -876,10 +858,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     else if (e.key === 'ArrowUp') { cardRow = (cardRow + OPTS.length - 1) % OPTS.length; renderCard(); sfx.ratchet(); }
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const o = OPTS[cardRow], dir = e.key === 'ArrowRight' ? 1 : -1;
-      if (o.max) {
-        stepOpt(o, dir); saveSettings(); renderCard();
-        return;
-      }
       const i = o.choices.findIndex(([v]) => v === o.get());
       const n = Math.max(0, Math.min(o.choices.length - 1, i + dir));
       setOpt(o, o.choices[n][0]);
@@ -1566,18 +1544,69 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /* The shortcut row appears when the mouse moves and fades when typing resumes. */
   const hint = $('#hint');
   let hintTimer = 0, lastMouse = null;
-  const sizer = $('#sizer');
+  const sizer = $('#sizer'), ruler = $('#ruler');
+  let stopDrag = null;
   function showHint(ms = 2500) {
-    hint.classList.add('show'); sizer.classList.add('show');
+    for (const x of [hint, sizer, ruler]) x.classList.add('show');
     clearTimeout(hintTimer);
-    hintTimer = setTimeout(() => { hint.classList.remove('show'); sizer.classList.remove('show'); }, ms);
+    hintTimer = setTimeout(hideHint, ms);
   }
-  function hideHint() { clearTimeout(hintTimer); hint.classList.remove('show'); sizer.classList.remove('show'); }
+  function hideHint() { clearTimeout(hintTimer); if (!stopDrag) for (const x of [hint, sizer, ruler]) x.classList.remove('show'); }
   el.addEventListener('mousemove', (e) => {
     const moved = lastMouse && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) > 4;
     lastMouse = [e.clientX, e.clientY];
-    if (moved && !el.querySelector('.overlay.open') && !hint.matches(':hover') && !sizer.matches(':hover')) showHint();
+    if (moved && !el.querySelector('.overlay.open') && !hint.matches(':hover') && !sizer.matches(':hover') && !ruler.matches(':hover')) showHint();
   });
+
+  /* The ruler under the typing line: a typewriter's scale with its two margin stops. The text is
+     centred, so the stops move together; dragging one sets the letters on a line. Pulled all the
+     way out, the page follows the window. A double click returns to the standard page. */
+  function setCols(n) {
+    const max = maxCols(), v = Math.max(COLS_MIN, Math.min(max, n));
+    if (v === pageCols() && !(v === max && S.columns > max)) return;
+    S.columns = v < max ? v : max > COLS ? 0 : COLS;
+    apply();
+  }
+  // Declared as a function so apply() can call it before this section has run.
+  function renderRuler() {
+    const n = ms.cols, r = $('#ruler'), scale = r.querySelector('.scale'), mid = W() / 2;
+    r.style.setProperty('--reach', maxCols() * CW + 'px');
+    scale.style.width = n * CW + 'px';
+    if (scale.childElementCount !== Math.floor((n - 1) / 10)) {
+      scale.textContent = '';
+      for (let c = 10; c < n; c += 10) {
+        const num = doc.createElement('span'); num.textContent = c; scale.appendChild(num);
+      }
+    }
+    [...scale.children].forEach((num, i) => { num.style.left = (i + 1) * 10 * CW + 'px'; });
+    r.querySelector('.stop.l').style.left = mid - (n * CW) / 2 + 'px';
+    r.querySelector('.stop.r').style.left = mid + (n * CW) / 2 + 'px';
+    r.querySelector('.count').textContent = `${n} letters a line`;
+  }
+  for (const stop of ruler.querySelectorAll('.stop')) {
+    stop.addEventListener('mousedown', (e) => e.preventDefault());   // focus stays on the page
+    stop.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const side = stop.classList.contains('l') ? -1 : 1, box = el.getBoundingClientRect();
+      // Keep the pointer where it took hold of the stop.
+      stopDrag = { side, off: e.clientX - box.left - W() / 2 - (side * ms.cols * CW) / 2 };
+      ruler.classList.add('drag');
+    });
+    stop.addEventListener('dblclick', () => { setCols(COLS); saveSettings(); });
+  }
+  on(win, 'pointermove', (e) => {
+    if (!stopDrag) return;
+    const x = e.clientX - el.getBoundingClientRect().left - W() / 2 - stopDrag.off;
+    const before = ms.cols;
+    setCols(Math.round((2 * x * stopDrag.side) / CW));
+    if (ms.cols !== before) sfx.ratchet();
+  });
+  const endStop = () => {
+    if (!stopDrag) return;
+    stopDrag = null; ruler.classList.remove('drag');
+    saveSettings(); showHint(1800); focusInput();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'blur']) on(win, type, endStop);
 
   /* Type size: + and − at the left edge. The size is saved on release. */
   const bigger = stepButton('+', 'Larger type'), smaller = stepButton('\u2212', 'Smaller type');
@@ -1597,6 +1626,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
   sizer.addEventListener('mousedown', (e) => e.preventDefault());
   sizer.addEventListener('mouseenter', () => clearTimeout(hintTimer));
+  ruler.addEventListener('mouseenter', () => clearTimeout(hintTimer));
+  ruler.addEventListener('mouseleave', () => showHint(1200));
   sizer.addEventListener('mouseleave', () => { showHint(1200); });
   hint.addEventListener('mouseenter', () => clearTimeout(hintTimer));
   hint.addEventListener('mouseleave', () => showHint(1200));
@@ -1624,7 +1655,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   });
   resizeObs.observe(el);
   el.addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('.overlay, #hint, #sizer, #holder, #suggest')) return;
+    if (e.target.closest && e.target.closest('.overlay, #hint, #sizer, #ruler, #holder, #suggest')) return;
     if (holderOpen() && !textLayer.contains(e.target)) closeHolder();
     if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== input) setTimeout(focusInput);
   });
@@ -1685,6 +1716,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     },
     newPage: () => { focusInput(); newPage(); },
     toggleEraser,
+    /** Move the margins: 1 for longer lines, -1 for shorter. */
+    moveMargins(dir) { setCols(pageCols() + dir * 2); saveSettings(); showHint(1800); },
     toggleFullscreen,
     destroy() {
       if (destroyed) return;

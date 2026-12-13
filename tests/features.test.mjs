@@ -145,35 +145,7 @@ await p.keyboard.press('Escape'); await wait(300);
 // 12 settings card
 await combo(['Meta'], 'Period'); await wait(400);
 check('Settings card opens', await ev(() => document.querySelector('#cardOv').classList.contains('open')));
-{
-  const labels = await ev(() => [...document.querySelectorAll('#card .lbl')].map((n) => n.textContent).join());
-  check('The card has Lamp and Margins, and no Light or Motion', labels === 'Eraser,Lamp,Sound,White-out,Machine,Margins', labels);
-  const geo = () => ev(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), g = r('#page'), m = r('#machine .roller');
-    return { page: g.width, cols: +getComputedStyle(document.querySelector('.typist')).getPropertyValue('--cols'), fs: getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'),
-      inside: g.left >= 0 && g.right <= innerWidth, covered: m.left <= g.left && m.right >= g.right, saved: JSON.parse(localStorage.getItem('typist.settings.v4') || '{}').columns, val: document.querySelector('#card .steps span').textContent }; });
-  const g0 = await geo(), before = await text();
-  await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowRight'); await wait(100);
-  const g1 = await geo();
-  check('Right arrow widens the page by two letters', g0.cols === 62 && g1.cols === 64 && g1.page > g0.page && g1.saved === 64, JSON.stringify(g1));
-  const press = async (sel, ms = 30) => { const c = await ev((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel); await p.mouse.move(...c); await p.mouse.down(); await wait(ms); await p.mouse.up(); await wait(80); };
-  await press('#card .steps button:first-child');
-  check('The − button brings the margins in', (await geo()).cols === 62);
-  await press('#card .steps button:last-child', 2600);
-  const g2 = await geo();
-  check('Holding + fills the window, inside the roller', g2.saved === 0 && g2.cols > 64 && g2.inside && g2.covered && g2.fs === g0.fs && g2.val === g2.cols + ' letters a line', JSON.stringify(g2));
-  const vp = p.viewport();
-  await p.setViewport({ ...vp, width: vp.width + 300 }); await wait(250);
-  const g3 = await geo();
-  check('A full-width page follows the window', g3.cols > g2.cols && g3.val.startsWith(g3.cols + ' ') && g3.inside && g3.covered && g3.fs === g0.fs, JSON.stringify(g3));
-  await p.setViewport({ ...vp, width: 700 }); await wait(250);
-  const g4 = await geo();
-  check('In a narrow window the line gets shorter, not the letters', g4.cols < 62 && g4.fs === g0.fs && g4.inside && g4.covered, JSON.stringify(g4));
-  await p.setViewport(vp); await wait(250);
-  check('Changing the width leaves the text alone', (await text()) === before);
-  for (let i = 0; i < 40 && (await geo()).cols > 62; i++) await p.keyboard.press('ArrowLeft');
-  const g5 = await geo();
-  check('Left arrow comes back to a standard page', Math.abs(g5.cols - 62) < 2 && g5.saved === g5.cols, JSON.stringify(g5));
-}
+check('The card has no Light, Motion or Margins', (await ev(() => [...document.querySelectorAll('#card .lbl')].map((n) => n.textContent).join())) === 'Eraser,Lamp,Sound,White-out,Machine');
 await p.keyboard.press('Escape'); await wait(300);
 
 // 13 shortcut bar
@@ -199,6 +171,45 @@ await p.mouse.move(300, 300); await p.mouse.move(340, 330); await wait(300);
   check('Holding − stops at the smallest size', (await fs()) === 14 && await ev(() => document.querySelectorAll('#sizer button')[1].disabled));
   for (let i = 14; i < fs0; i++) await p.mouse.click(...(await at(0)));
   await wait(100);
+}
+
+// 13c the ruler and its margin stops
+{
+  const before = await text(), vp = p.viewport();
+  const geo = () => ev(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), v = (n) => getComputedStyle(document.querySelector('.typist')).getPropertyValue(n);
+    const g = r('#page'), m = r('#machine .roller'), mid = (x) => x.left + x.width / 2, line = [...document.querySelectorAll('#lines .line')].find((n) => n.textContent.trim()).getBoundingClientRect();
+    return { cols: +v('--cols'), fs: v('--fs'), l: mid(r('#ruler .stop.l')), r: mid(r('#ruler .stop.r')), y: r('#ruler .stop.r').top + 14, text: line.left, cw: parseFloat(v('--cw')),
+      inside: g.left >= 0 && g.right <= innerWidth, covered: m.left <= g.left && m.right >= g.right, shown: document.querySelector('#ruler').classList.contains('show'),
+      count: document.querySelector('#ruler .count').textContent, saved: JSON.parse(localStorage.getItem('typist.settings.v4') || '{}').columns, focus: document.activeElement === document.querySelector('#input') }; });
+  const wake = async () => { await p.mouse.move(300, 300); await p.mouse.move(340, 330); await wait(100); };
+  const drag = async (side, dx) => { await wake(); const g = await geo(); await p.mouse.move(g[side], g.y); await p.mouse.down(); await p.mouse.move(g[side] + dx, g.y, { steps: 6 }); await p.mouse.up(); await wait(120); return geo(); };
+  await wake();
+  const g0 = await geo();
+  check('The ruler shows on mouse move, with the stops at the ends of the text', g0.shown && Math.abs(g0.l - g0.text) < 1.5 && Math.abs(g0.r - g0.l - g0.cols * g0.cw) < 1.5, JSON.stringify(g0));
+  const g1 = await drag('r', g0.cw * 5);
+  check('Dragging the right stop out lengthens the line', g1.cols === g0.cols + 10 && g1.saved === g1.cols && g1.fs === g0.fs && g1.focus && g1.count === g1.cols + ' letters a line', JSON.stringify(g1));
+  const g2 = await drag('l', g0.cw * 8);
+  check('Dragging the left stop in shortens it', g2.cols === g1.cols - 16 && Math.abs(g2.l - g2.text) < 1.5, JSON.stringify(g2));
+  const g3 = await drag('r', 900);
+  check('Pulled all the way out it fills the window, inside the roller', g3.saved === 0 && g3.cols > 80 && g3.inside && g3.covered && g3.fs === g0.fs, JSON.stringify(g3));
+  await p.setViewport({ ...vp, width: vp.width + 300 }); await wait(250);
+  const g4 = await geo();
+  check('A full-width page follows the window', g4.cols > g3.cols && g4.inside && g4.covered, JSON.stringify(g4));
+  await p.setViewport({ ...vp, width: 700 }); await wait(250);
+  const g5 = await geo();
+  check('In a narrow window the line gets shorter, not the letters', g5.cols < 62 && g5.fs === g0.fs && g5.inside && g5.covered, JSON.stringify(g5));
+  await p.setViewport(vp); await wait(250);
+  const g6 = await drag('l', 900);
+  check('The stops keep a shortest line', g6.cols === 30, JSON.stringify(g6));
+  await wake(); const g = await geo(); await p.mouse.click(g.r, g.y, { count: 2 }); await wait(150);
+  check('A double click returns to the standard page', (await geo()).cols === 62 && (await geo()).saved === 62);
+  await ev(() => { typist.moveMargins(1); });
+  check('The command moves the margins out', (await geo()).cols === 64);
+  await ev(() => { typist.moveMargins(-1); }); await wait(100);
+  check('Moving the margins leaves the text alone', (await text()) === before);
+  await p.keyboard.type('x'); await wait(60);
+  check('The ruler hides when typing', !(await geo()).shown);
+  await p.keyboard.press('Backspace'); await wait(500);
 }
 
 // 14 lamp + cord

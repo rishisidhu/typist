@@ -110,6 +110,8 @@ export default class TypistPlugin extends Plugin {
       ['show-settings', 'Show settings', (v) => v.surface?.toggleSettings()],
       ['new-page', 'New page', (v) => v.surface?.newPage()],
       ['toggle-eraser', 'Switch eraser', (v) => v.surface?.toggleEraser()],
+      ['longer-lines', 'Move margins out (longer lines)', (v) => v.surface?.moveMargins(1)],
+      ['shorter-lines', 'Move margins in (shorter lines)', (v) => v.surface?.moveMargins(-1)],
       ['previous-manuscript', 'Back to previous manuscript', (v) => { void v.back(); }],
     ];
     for (const [id, name, run] of actions) {

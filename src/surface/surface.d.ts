@@ -74,6 +74,8 @@ export interface Surface {
   escape(): boolean;
   newPage(): void;
   toggleEraser(): void;
+  /** Move the margins: 1 for longer lines, -1 for shorter. */
+  moveMargins(dir: 1 | -1): void;
   toggleFullscreen(): void;
   destroy(): void;
 }

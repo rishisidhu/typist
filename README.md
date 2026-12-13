@@ -49,11 +49,13 @@ their text; `---` is typed across the page. The note itself is never changed.
 coming up through a slot in the desk. The typing line is at eye level in all three, so the first
 line of a new page is in front of you rather than at the bottom of the screen.
 
-**Margins** sets how many letters fit on a line, from 30 up to the full width of the window; the
-standard page is 62. The letters stay the same size. Pushed all the way out, the page follows the
-window as you resize it. If the window is too narrow for the line you chose, the line is shorter
-until there is room. A page is always 40 lines, so longer lines mean fewer pages; page breaks you
-put in yourself stay where they are.
+Moving the mouse shows a **ruler** under the typing line with a margin stop at each end of the text.
+Drag a stop to change how many letters fit on a line, from 30 up to the full width of the window;
+double-click one to return to the standard 62. The letters stay the same size. Pulled all the way
+out, the page follows the window as you resize it. If the window is too narrow for the line you
+chose, the line is shorter until there is room. A page is always 40 lines, so longer lines mean
+fewer pages; page breaks you put in yourself stay where they are. The commands **Move margins out**
+and **Move margins in** do the same from the keyboard.
 
 The + and − at the left edge change the size of the letters, and nothing else.
 
@@ -92,7 +94,7 @@ On the paragraph being typed, a click edits the link instead.
 ## Documents and pages
 
 A document is a single Markdown file. Pages are computed from the layout: a page holds 40 lines
-of 62 characters (A4 at 1.5 line spacing; see **Margins** above), and the next page feeds in automatically when it is full.
+of 62 characters (A4 at 1.5 line spacing; see the ruler above), and the next page feeds in automatically when it is full.
 Only page breaks inserted by the user are written to the file, using the snippet Obsidian's PDF
 export already honours:
 

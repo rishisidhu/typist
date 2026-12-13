@@ -1,9 +1,15 @@
-import { Scope, TextFileView, TFile, normalizePath, parseLinktext, type WorkspaceLeaf } from 'obsidian';
-import { createSurface, type LinkedNote, type Surface } from './surface/surface.js';
+import {
+  Scope, TextFileView, TFile, normalizePath, parseFrontMatterAliases, parseLinktext, prepareFuzzySearch,
+  stripHeadingForLink, type WorkspaceLeaf,
+} from 'obsidian';
+import { createSurface, type LinkedNote, type LinkSuggestion, type Surface } from './surface/surface.js';
 import type TypistPlugin from './main';
 
 export const VIEW_TYPE = 'typist';
 export const ICON = 'keyboard';
+
+/** The most notes or headings listed while a link is typed. */
+const MAX_SUGGESTIONS = 30;
 
 const IMAGES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif']);
 
@@ -49,6 +55,7 @@ export class TypistView extends TextFileView {
         saveSettings: (settings) => { void this.plugin.updateSettings(settings); },
         exit: () => { void this.plugin.closeTypist(this.leaf); },
         openLink: (target) => this.describe(target),
+        linkSuggester: () => this.linkSuggester(),
         createNote: (target) => this.createNote(target),
         typeOn: (target) => { void this.typeOn(target); },
         openInTab: (target) => { void this.app.workspace.openLinkText(target, this.file?.path ?? '', 'split'); },
@@ -62,6 +69,48 @@ export class TypistView extends TextFileView {
     const { path, subpath } = parseLinktext(target);
     const file = path ? this.app.metadataCache.getFirstLinkpathDest(path, this.file?.path ?? '') : this.file;
     return { file, path, subpath };
+  }
+
+  /** Suggestions while a [[link]] is typed: notes and their aliases, or a note's headings after "#". */
+  private linkSuggester(): (query: string) => LinkSuggestion[] {
+    const { vault, metadataCache, workspace } = this.app;
+    const recent = new Map(workspace.getLastOpenFiles().map((path, i) => [path, i]));
+    const rank = (f: TFile) => recent.get(f.path) ?? Infinity;
+    // Recently opened notes first, then recently changed ones; equal matches keep this order.
+    const files = vault.getMarkdownFiles().sort((a, b) => {
+      const ra = rank(a), rb = rank(b);
+      return ra === rb ? b.stat.mtime - a.stat.mtime : ra - rb;
+    });
+    const names = files.flatMap((file) => [
+      { file, alias: undefined as string | undefined },
+      ...(parseFrontMatterAliases(metadataCache.getFileCache(file)?.frontmatter ?? null) ?? []).map((alias) => ({ file, alias })),
+    ]);
+    const source = this.file?.path ?? '';
+
+    return (query) => {
+      const hash = query.indexOf('#');
+      if (hash >= 0) return this.headings(query.slice(0, hash).trim(), query.slice(hash + 1).trim());
+      const q = query.trim();
+      const matches = q ? best(names, q, (n) => n.alias ?? (q.includes('/') ? n.file.path.replace(/\.md$/, '') : n.file.basename))
+        : names.filter((n) => !n.alias).slice(0, MAX_SUGGESTIONS);
+      return matches.map(({ file, alias }) => {
+        const folder = file.parent && !file.parent.isRoot() ? file.parent.path : undefined;
+        return {
+          label: alias ?? file.basename,
+          detail: alias ? file.basename : folder,
+          target: metadataCache.fileToLinktext(file, source, true),
+          // These characters would end the link early.
+          alias: alias && !/[[\]|]/.test(alias) ? alias : undefined,
+        };
+      });
+    };
+  }
+
+  private headings(note: string, query: string): LinkSuggestion[] {
+    const { file } = this.resolve(note);
+    const list = file ? this.app.metadataCache.getFileCache(file)?.headings ?? [] : [];
+    const matches = query ? best(list, query, (h) => h.heading) : list.slice(0, MAX_SUGGESTIONS);
+    return matches.map((h) => ({ label: h.heading, detail: '#'.repeat(h.level), target: `${note}#${stripHeadingForLink(h.heading)}` }));
   }
 
   /** What the copy holder shows for a link. */
@@ -127,4 +176,18 @@ export class TypistView extends TextFileView {
   clear(): void {
     this.data = '';
   }
+}
+
+/** The items whose text matches `query`, best first. */
+function best<T>(items: T[], query: string, text: (item: T) => string): T[] {
+  const match = prepareFuzzySearch(query), exact = query.toLowerCase();
+  return items
+    .map((item) => {
+      const t = text(item);
+      return { item, score: t.toLowerCase() === exact ? Infinity : match(t)?.score };
+    })
+    .filter((m): m is { item: T; score: number } => m.score !== undefined)
+    .sort((a, b) => (a.score === b.score ? 0 : b.score - a.score))
+    .slice(0, MAX_SUGGESTIONS)
+    .map((m) => m.item);
 }

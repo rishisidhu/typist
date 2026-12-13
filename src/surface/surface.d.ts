@@ -15,6 +15,18 @@ export interface LinkedNote {
   src?: string;
 }
 
+/** One row of the list shown while a [[link]] is typed. */
+export interface LinkSuggestion {
+  /** The name shown. */
+  label: string;
+  /** Shown after it in lighter type: a folder, or the note an alias belongs to. */
+  detail?: string;
+  /** What is written between the brackets. */
+  target: string;
+  /** Written after the target as |alias. */
+  alias?: string;
+}
+
 export interface SurfaceHost {
   /** Initial note, or null until `load()` is called. */
   markdown?: string | null;
@@ -26,6 +38,11 @@ export interface SurfaceHost {
   exit?(): void;
   /** Look up a link for the copy holder. Without it, links to notes do nothing. */
   openLink?(target: string): Promise<LinkedNote>;
+  /**
+   * Called when a [[link]] is begun. Returns a function giving the suggestions for what has been
+   * typed after the brackets, best first. Without it no list is shown.
+   */
+  linkSuggester?(): (query: string) => LinkSuggestion[];
   /** Create the note a link points at, then describe it. */
   createNote?(target: string): Promise<LinkedNote>;
   /** Put the linked note in the machine instead of the current one. */

@@ -51,6 +51,11 @@ ribbon button, returns the tab to Obsidian's editor.
 
 ## Links
 
+Type `[[` and a list of notes appears at the typing line, narrowing as you type; aliases are
+matched too, and `#` after a note's name lists its headings. Up and Down choose, Enter or Tab
+writes the link, Esc closes the list. A name with no match is offered as a new note: the link is
+written, and the note is created only when you ask for it from the copy holder.
+
 Click a link that is shown in typed form and the note appears on the copy holder beside the
 machine; you keep typing. Scroll over the holder (or hold the pointer there and use the arrow
 keys) to turn its pages. **Type on this** puts that note in the machine; **Cmd+[** brings back
@@ -101,7 +106,7 @@ eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Ob
 | Path | Contents |
 | --- | --- |
 | `src/surface/` | The typing surface: drawing the page, keyboard and mouse input, machine, lamp, sound and effects; mounts into any element |
-| `src/editor/` | The text model: line breaking and pages (`layout.ts`), Markdown in typed form (`markdown.ts`), character widths (`text.ts`), undo (`history.ts`) |
+| `src/editor/` | The text model: line breaking and pages (`layout.ts`), Markdown in typed form (`markdown.ts`), the link being typed (`links.ts`), character widths (`text.ts`), undo (`history.ts`) |
 | `src/document.ts` | Markdown in and out: page breaks, frontmatter, line endings |
 | `src/main.ts`, `src/view.ts` | The Obsidian plugin and its view |
 | `src/web.js` | The standalone page, which stores the note in the browser |
@@ -115,6 +120,7 @@ eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Ob
   and undo grouping.
 - `tests/markdown.test.mjs`: how links, emphasis, headings, quotes, lists and code fences are
   shown off the typing paragraph.
+- `tests/links.test.mjs`: finding the `[[link]]` being typed at the caret.
 - `tests/features.test.mjs`: every feature on the standalone page (typebar, keyboard, erasers,
   paste, paging, lamp, settings, persistence, machine modes), verified through what appears on
   the page.

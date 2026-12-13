@@ -40,6 +40,13 @@ await ev((note) => {
         ? { kind: 'missing', title: t, target: t }
         : { kind: 'note', title: t.split('#')[0], target: t, subpath: t.includes('#') ? '#' + t.split('#')[1] : undefined,
             markdown: '# ' + t + '\n\nSee [[Other]].\n\n' + Array.from({ length: 50 }, (_, i) => 'Row ' + i).join('\n') + '\n## Late\nend' }),
+      linkSuggester: () => { window.hostLog.lookups = (window.hostLog.lookups || 0) + 1; return (q) => {
+        const notes = [{ label: 'Chapter 2', target: 'Chapter 2', detail: 'Drafts' }, { label: 'Chapter 3', target: 'Chapter 3' },
+          { label: 'the sea', target: 'Ocean', alias: 'the sea', detail: 'Ocean' },
+          ...Array.from({ length: 20 }, (_, i) => ({ label: 'Note ' + i, target: 'Note ' + i }))];
+        if (q.includes('#')) return q.startsWith('Chapter 2#') ? [{ label: 'Late', target: 'Chapter 2#Late', detail: '##' }] : [];
+        return notes.filter((n) => n.label.toLowerCase().includes(q.trim().toLowerCase()));
+      }; },
       createNote: async (t) => { window.hostLog.links.push('create:' + t); return { kind: 'note', title: t, target: t, markdown: '' }; },
       typeOn: (t) => window.hostLog.links.push('typeOn:' + t),
       openInTab: (t) => window.hostLog.links.push('tab:' + t),
@@ -158,6 +165,68 @@ check('Narrower pane shrinks the page to fit', narrow <= 560, `page ${narrow.toF
   const plain = await ev(() => { const l = [...q('#lines').querySelectorAll('.line')].find((n) => n.textContent.startsWith('Intro')); const r = l.getBoundingClientRect(); return [r.left + 6, r.top + r.height / 2]; });
   await p.mouse.click(plain[0], plain[1]); await wait(100);
   check('Clicking text elsewhere puts the holder down and places the caret', !(await ev(() => q('#holder').classList.contains('open'))) && (await ev(() => surface.selection().head)) <= 1);
+}
+
+// Suggestions while a [[link]] is typed
+{
+  const open = () => ev(() => q('#suggest').classList.contains('open'));
+  const rows = () => ev(() => [...q('#suggest').querySelectorAll('.item .name')].map((n) => n.textContent));
+  const text = () => ev(() => surface.text());
+  const fresh = async (t, at) => { await ev((t, at) => { surface.load(t); surface.select(at ?? t.length); surface.focus(); }, t, at); await wait(80); };
+  const type = async (t) => { await p.keyboard.type(t); await wait(60); };
+  await fresh('See ');
+  await type('[');
+  check('One bracket lists nothing', !(await open()));
+  await type('[');
+  check('[[ lists notes', await open() && (await rows()).length === 23);
+  const geo = await ev(() => { const r = q('#suggest').getBoundingClientRect(), b = document.getElementById('pane').getBoundingClientRect(), l = [...q('#lines').querySelectorAll('.line')].find((n) => n.textContent.startsWith('See')).getBoundingClientRect();
+    return { inside: r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom, clear: r.top >= l.bottom || r.bottom <= l.top }; });
+  check('The list is inside the pane and clear of the typing line', geo.inside && geo.clear, JSON.stringify(geo));
+  for (let i = 0; i < 12; i++) await p.keyboard.press('ArrowDown');
+  check('Moving down keeps the chosen note in sight', await ev(() => { const s = q('#suggest').getBoundingClientRect(), r = q('#suggest .item.sel').getBoundingClientRect(); return r.top >= s.top && r.bottom <= s.bottom && q('#suggest .item.sel .name').textContent === 'Note 9'; }));
+  await type('chap');
+  check('The list narrows as you type', (await rows()).join() === 'Chapter 2,Chapter 3');
+  await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await wait(60);
+  check('Enter writes the chosen link', (await text()) === 'See [[Chapter 3]]' && !(await open()), await text());
+  await type(' x');
+  check('Typing continues after the link', (await text()) === 'See [[Chapter 3]] x' && !(await open()));
+  await p.keyboard.down('Meta'); await p.keyboard.press('z'); await p.keyboard.press('z'); await p.keyboard.up('Meta'); await wait(60);
+  check('Undo takes the link back to what was typed', (await text()) === 'See [[chap', await text());
+  await fresh(''); await type('[[sea'); await p.keyboard.press('Tab'); await wait(60);
+  check('An alias is written as the label', (await text()) === '[[Ocean|the sea]]', await text());
+  await fresh(''); await p.keyboard.type('[[chapter 3'); await p.keyboard.press('Enter'); await wait(60);
+  check('Enter straight after typing uses the latest letters', (await text()) === '[[Chapter 3]]', await text());
+  await fresh(''); await type('[[Chapter 2#'); await p.keyboard.press('Enter'); await wait(60);
+  check('# lists the headings of a note', (await text()) === '[[Chapter 2#Late]]', await text());
+  await fresh(''); await type('[[Brand new');
+  check('An unknown name is offered as a new note', (await ev(() => q('#suggest').textContent)) === 'Brand newnew note');
+  await p.keyboard.press('Enter'); await wait(60);
+  check('and is written as typed', (await text()) === '[[Brand new]]', await text());
+  await fresh('[[Chapter 2|the storm]]', 9); await p.keyboard.press('Backspace'); await wait(60);
+  check('Deleting does not open the list', !(await open()));
+  await type('r');
+  check('Typing in an existing link does', await open());
+  await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await wait(60);
+  check('and its label is kept', /^\[\[Chapter [23]\|the storm\]\]$/.test(await text()) && !(await open()), await text());
+  await fresh(''); await type('[[cha');
+  const exits = await ev(() => hostLog.exits);
+  await p.keyboard.press('Escape'); await wait(60);
+  check('Esc closes the list and nothing else', !(await open()) && (await ev(() => hostLog.exits)) === exits && (await text()) === '[[cha');
+  await type('p');
+  check('It stays closed for that link', !(await open()));
+  await type(' [[cha');
+  check('and opens for the next one', await open());
+  check('Esc through the host closes it too', await ev(() => surface.escape() && !q('#suggest').classList.contains('open')));
+  await fresh(''); await type('[[');
+  const row = await ev(() => { const r = q('#suggest').querySelectorAll('.item')[1].getBoundingClientRect(); return [r.left + 40, r.top + 8]; });
+  await p.mouse.click(row[0], row[1]); await wait(60);
+  check('Clicking a note writes it and keeps the keyboard', (await text()) === '[[Chapter 3]]' && await ev(() => q('#input') === q('#input').getRootNode().activeElement), await text());
+  await fresh('```\ncode '); await type('[[cha');
+  check('Nothing is listed in a code block', !(await open()));
+  await fresh('above\n'); await type('[[cha'); await p.keyboard.press('ArrowLeft'); await wait(60);
+  check('Moving within the link keeps the list', await open());
+  await p.keyboard.press('Home'); await wait(60);
+  check('Leaving the link closes it', !(await open()));
 }
 
 // Tear-down

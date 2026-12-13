@@ -14,6 +14,7 @@ import markup from './markup.html';
 import { parseNote, serializeNote, EMPTY_META } from '../document.ts';
 import { Doc, COLS, PAGE_LINES } from '../editor/layout.ts';
 import { History, inverse } from '../editor/history.ts';
+import { linkQuery } from '../editor/links.ts';
 
 export const DEFAULTS = {
   strikeMs: 80, tapDepth: .9, glideMs: 140, rollMs: 130, typeLine: .56,
@@ -195,6 +196,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     renderSizer();
     if (master) master.gain.value = S.volume;
     lineKeys.fill(null);   // geometry changed: draw every line again
+    if (suggestOpen()) placeSuggest();
     if (held) { const pg = held.page; showHeld(held.info); if (held.doc) { held.page = Math.min(pg, held.pages.length - 1); drawHeld(); } }
     layoutSheet();
     updateCaret({ instant: true });
@@ -858,6 +860,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     syncInput();
     updateCaret({ noRoll: mouseDown });
     renderSelection();
+    updateSuggest();
   }
 
   /**
@@ -873,6 +876,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     goalCol = null;
     hist.record({ from, removed, inserted: text }, before, { ...sel }, kind, performance.now());
     afterEdit(from, removed.length, text, gone);
+    updateSuggest(kind === 'type');
   }
 
   function afterEdit(from, removedLen, text, gone) {
@@ -912,6 +916,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     saveText(); paginate(); render(); syncInput();
     updateCaret({ instant: true });
     if (!ms.length) memory.innerHTML = '';
+    updateSuggest();
   }
   const undo = () => applyHistory(hist.undo(), true);
   const redo = () => applyHistory(hist.redo(), false);
@@ -992,10 +997,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const last = end > c.from ? ms.boxes(ms.prevBoundary(end), end).map(px)[0] : null;
     if (last && last.ch.trim()) strike(last); else guideAfter(0);
     sfx.key();
+    updateSuggest(!!t);
   });
   input.addEventListener('input', () => { if (!composing) syncInput(); });
   input.addEventListener('focus', () => { el.classList.add('focused'); syncInput(); });
-  input.addEventListener('blur', () => el.classList.remove('focused'));
+  input.addEventListener('blur', () => { el.classList.remove('focused'); closeSuggest(); });
 
   /* ---------------- the mouse: click, drag, double-click a word, triple-click a paragraph ---------------- */
   let dragUnit = 'char', dragOrigin = [0, 0];
@@ -1046,6 +1052,110 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   });
   // the clicked line rolls onto the roller once the button is released
   on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
+
+  /* ---------------- suggestions while a [[link]] is typed ----------------
+     Typing inside "[[" lists matching notes on a slip under the typing line. The list is looked up
+     just after the key has been drawn, so a large vault does not slow typing. */
+  const slip = $('#suggest');
+  const suggest = { find: null, start: -1, query: null, items: [], index: 0, timer: 0, dismissed: -1 };
+  const suggestOpen = () => slip.classList.contains('open');
+
+  /** The link being typed at the caret, with offsets into the document. */
+  function linkAtCaret() {
+    if (sel.anchor !== sel.head || composing || ms.inFence(sel.head)) return null;
+    const p = ms.paraAt(sel.head), ps = ms.paraStart(p), q = linkQuery(ms.paraText(p), sel.head - ps);
+    return q && { ...q, from: ps + q.from, to: ps + q.to };
+  }
+  /** Called after every edit and caret move. Only typing opens the list; anything else updates or closes it. */
+  function updateSuggest(typed = false) {
+    if (!host.linkSuggester || (!suggest.find && !typed)) return;
+    const q = linkAtCaret();
+    if (!q) { closeSuggest(); suggest.dismissed = -1; return; }
+    if (q.from === suggest.dismissed) return;
+    if (!suggest.find || suggest.start !== q.from) { suggest.find = host.linkSuggester(); suggest.start = q.from; suggest.query = null; }
+    if (!suggest.timer) suggest.timer = setTimeout(refreshSuggest, 0);
+  }
+  function refreshSuggest() {
+    clearTimeout(suggest.timer); suggest.timer = 0;
+    const q = suggest.find && linkAtCaret();
+    if (!q) { closeSuggest(); return; }
+    if (q.query !== suggest.query) {
+      suggest.query = q.query;
+      suggest.items = suggest.find(q.query);
+      suggest.index = 0;
+      const name = q.query.trim();
+      if (!suggest.items.length && name && !name.includes('#')) suggest.items = [{ label: name, detail: 'new note', target: name }];
+      renderSuggest();
+    }
+    slip.classList.toggle('open', suggest.items.length > 0);
+    if (suggest.items.length) placeSuggest();
+  }
+  function renderSuggest() {
+    slip.textContent = '';
+    suggest.items.forEach((it, i) => {
+      const row = doc.createElement('div'); row.className = 'item'; row.id = 'suggest-' + i; row.setAttribute('role', 'option');
+      const name = doc.createElement('span'); name.className = 'name'; name.textContent = it.label;
+      row.appendChild(name);
+      if (it.detail) { const d = doc.createElement('span'); d.className = 'detail'; d.textContent = it.detail; row.appendChild(d); }
+      slip.appendChild(row);
+    });
+    slip.scrollTop = 0;
+    markSuggest();
+  }
+  function markSuggest() {
+    [...slip.children].forEach((row, i) => {
+      row.classList.toggle('sel', i === suggest.index);
+      row.setAttribute('aria-selected', String(i === suggest.index));
+    });
+    if (suggest.items.length) input.setAttribute('aria-activedescendant', 'suggest-' + suggest.index);
+  }
+  /** Under the typing line, starting at the link; above the line if there is no room below. */
+  function placeSuggest() {
+    const box = el.getBoundingClientRect(), r = page.getBoundingClientRect();
+    const at = caretAt(suggest.start), left = at.line === caretPos.line ? at.left : PADL;
+    const top = r.top - box.top + Math.min(caretPos.top, TYPE_Y), h = slip.offsetHeight, w = slip.offsetWidth;
+    const y = top + LH + 8 + h <= H() - 8 ? top + LH + 8 : Math.max(8, top - h - 6);
+    const x = Math.max(12, Math.min(r.left - box.left + left - 28, W() - w - 12));
+    slip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+  function closeSuggest() {
+    clearTimeout(suggest.timer);
+    suggest.timer = 0; suggest.find = null; suggest.start = -1; suggest.query = null; suggest.items = [];
+    slip.classList.remove('open');
+    input.removeAttribute('aria-activedescendant');
+  }
+  /** Close the list and keep it closed for this link. */
+  function dismissSuggest() { suggest.dismissed = suggest.start; closeSuggest(); }
+  /** Write the chosen link as one undoable step, keeping a |label that is already there. */
+  function acceptSuggest(i) {
+    const q = linkAtCaret(), it = suggest.items[i];
+    if (!q || !it) { closeSuggest(); return; }
+    closeSuggest();
+    const label = q.next !== 'label' && it.alias ? '|' + it.alias : '';
+    hist.seal();
+    if (q.next === 'label') { suggest.dismissed = q.from; edit(q.from, q.to, it.target); }
+    else edit(q.from, q.to + (q.next === 'close' ? 2 : 0), it.target + label + ']]');
+  }
+  function suggestKey(e) {
+    if (mod(e) || e.altKey || e.shiftKey) return false;
+    if (e.key === 'Escape') { dismissSuggest(); return true; }
+    if (!/^(Arrow(Up|Down)|Enter|Tab)$/.test(e.key)) return false;
+    if (suggest.timer) refreshSuggest();   // the last letter may not have been looked up yet
+    const n = suggest.items.length;
+    if (!n) return false;
+    if (e.key === 'Enter' || e.key === 'Tab') { keyDown(e.code); acceptSuggest(suggest.index); sfx.key(); return true; }
+    suggest.index = (suggest.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    markSuggest();
+    const row = slip.children[suggest.index], top = row.offsetTop, bottom = top + row.offsetHeight;
+    if (top < slip.scrollTop + 6) slip.scrollTop = top - 6;
+    else if (bottom > slip.scrollTop + slip.clientHeight - 6) slip.scrollTop = bottom - slip.clientHeight + 6;
+    return true;
+  }
+  const rowAt = (e) => [...slip.children].indexOf(e.target.closest('.item'));
+  slip.addEventListener('mousedown', (e) => e.preventDefault());   // focus stays on the page
+  slip.addEventListener('mousemove', (e) => { const i = rowAt(e); if (i >= 0 && i !== suggest.index) { suggest.index = i; markSuggest(); } });
+  slip.addEventListener('click', (e) => { const i = rowAt(e); if (i >= 0) { acceptSuggest(i); sfx.key(); } });
+  slip.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 
   /* ---------------- links and the copy holder ----------------
      Clicking a link never replaces the pages in the machine: the linked note is put on the copy
@@ -1283,6 +1393,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (e.key === 'Escape' && panel.classList.contains('open')) { handled(e); panel.classList.remove('open'); focusInput(); return; }
     if (isOpen(sheetsOv)) { e.stopPropagation(); return pickerKey(e); }
     if (isOpen(cardOv)) { e.stopPropagation(); return cardKey(e); }
+    if ((suggestOpen() || suggest.timer) && e.target === input && !e.isComposing && !composing && suggestKey(e)) { handled(e); return; }
     if (e.key === 'Escape' && holderOpen()) { handled(e); closeHolder(); return; }
     if (holderOpen() && holder.matches(':hover') && !mod(e) && !e.shiftKey && /^(Arrow(Up|Down|Left|Right)|Page(Up|Down))$/.test(e.key)) {
       handled(e); turnHeld(/Up|Left/.test(e.key) ? -1 : 1); return;
@@ -1480,7 +1591,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   });
   resizeObs.observe(el);
   el.addEventListener('mousedown', (e) => {
-    if (e.target.closest && e.target.closest('.overlay, #hint, #sizer, #holder')) return;
+    if (e.target.closest && e.target.closest('.overlay, #hint, #sizer, #holder, #suggest')) return;
     if (holderOpen() && !textLayer.contains(e.target)) closeHolder();
     if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== input) setTimeout(focusInput);
   });
@@ -1506,6 +1617,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       hostLoaded = true;
       if (ms.length !== n.text.length || ms.text() !== n.text) {
         flushPaste();
+        closeSuggest();
         ms = new Doc(n.text); hist.clear(); memory.innerHTML = '';
         sel = { anchor: n.text.length, head: n.text.length };
       } else if (first) sel = { anchor: n.text.length, head: n.text.length };
@@ -1534,6 +1646,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (panel.classList.contains('open')) { panel.classList.remove('open'); focusInput(); return true; }
       if (isOpen(sheetsOv)) { closePicker(); return true; }
       if (isOpen(cardOv)) { closeCard(); return true; }
+      if (suggestOpen()) { dismissSuggest(); return true; }
       if (holderOpen()) { closeHolder(); return true; }
       return false;
     },
@@ -1546,7 +1659,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       saveNow();
       resizeObs.disconnect();
       cleanups.forEach((f) => f());
-      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer); clearTimeout(dimTimer);
+      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer); clearTimeout(dimTimer); clearTimeout(suggest.timer);
       if (roll) cancelAnimationFrame(roll.raf);
       if (pasting) cancelAnimationFrame(pasting.raf);
       if (ac) ac.close();

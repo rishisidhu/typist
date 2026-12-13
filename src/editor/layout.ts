@@ -283,6 +283,12 @@ export class Doc {
     for (const b of this.boxes(r.start, r.end)) if (b.width && b.col <= col && col < b.col + b.width) return b.offset;
     return -1;
   }
+  /** Whether `offset` is in a fenced code block. */
+  inFence(offset: number): boolean {
+    const p = this.paraAt(offset);
+    this.style(p);   // brings the fence state up to date
+    return this.styFence[p] || this.fenceAfter[p];
+  }
   /** The link covering `offset`, as written in the note ("Note#Heading" or a web address), or null. */
   linkAt(offset: number): string | null {
     const p = this.paraAt(offset), o = offset - this.paraStart(p);

@@ -34,7 +34,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   const rootNode = shadow ? mount.attachShadow({ mode: 'open' }) : mount;
   const styleEl = doc.createElement('style'); styleEl.textContent = css;
   const el = doc.createElement('div'); el.className = 'typist';
-  el.innerHTML = markup;   // static markup bundled with the plugin; note text is only ever set as text
+  // Static markup bundled with the plugin; note text is only ever set as text.
+  el.append(...new win.DOMParser().parseFromString(markup, 'text/html').body.childNodes);
   rootNode.append(styleEl, el);
   const $ = (s) => el.querySelector(s);
   const activeEl = () => (shadow ? rootNode.activeElement : doc.activeElement);
@@ -107,26 +108,30 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     ['pasteMs', 'Paste types out over', 0, 3000, 50, 'ms'],
   ];
 
+  /** A new element with properties and children. */
+  function make(tag, props = {}, ...children) {
+    const x = Object.assign(doc.createElement(tag), props);
+    x.append(...children);
+    return x;
+  }
   function buildPanel() {
-    panel.innerHTML = `<h2>Typist · fine-tuning</h2>
-      <p class="sub"><kbd>⌥ ⌘ .</kbd> this panel · <kbd>⌘ .</kbd> settings · <kbd>⌘ O</kbd> pages<br>
-      <kbd>⌥ ⌘ N</kbd> new page · <kbd>⌘ ⇧ E</kbd> eraser · <kbd>⌘ ⇧ F</kbd> fullscreen<br>
-      Left knob: pages · right knob: settings · lever: new page · lamp: light</p>`;
+    panel.replaceChildren(make('h2', { textContent: 'Typist · fine-tuning' }),
+      make('p', { className: 'sub', textContent: 'Left knob: pages · right knob: settings · lever: new page · lamp: light' }));
     for (const item of SCHEMA) {
-      if (item[0] === 'sec') { panel.insertAdjacentHTML('beforeend', `<div class="sec">${item[1]}</div>`); continue; }
+      if (item[0] === 'sec') { panel.append(make('div', { className: 'sec', textContent: item[1] })); continue; }
       const [k, label, a, b, step, unit] = item;
-      const row = doc.createElement('label'); row.className = 'row';
+      const row = make('label', { className: 'row' }, make('span', { textContent: label }));
       if (Array.isArray(a)) {
-        row.innerHTML = `<span>${label}</span><select>${a.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
-        const sel = row.querySelector('select'); sel.value = S[k];
+        const sel = make('select', {}, ...a.map(([value, textContent]) => make('option', { value, textContent })));
+        row.append(sel); sel.value = S[k];
         sel.onchange = () => { S[k] = sel.value; commit(); };
       } else if (typeof defaults[k] === 'boolean') {
-        row.innerHTML = `<span>${label}</span><input type="checkbox">`;
-        const cb = row.querySelector('input'); cb.checked = S[k];
+        const cb = make('input', { type: 'checkbox', checked: S[k] });
+        row.append(cb);
         cb.onchange = () => { S[k] = cb.checked; commit(); };
       } else {
-        row.innerHTML = `<span>${label}</span><span class="val"></span><input type="range" min="${a}" max="${b}" step="${step}">`;
-        const r = row.querySelector('input'), v = row.querySelector('.val');
+        const v = make('span', { className: 'val' }), r = make('input', { type: 'range', min: a, max: b, step });
+        row.append(v, r);
         const show = () => v.textContent = (step < 1 ? (+S[k]).toFixed(2) : S[k]) + (unit ? ' ' + unit : '');
         r.value = S[k]; show();
         r.oninput = () => { S[k] = +r.value; show(); commit(); };
@@ -135,7 +140,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     }
     const btns = doc.createElement('div'); btns.className = 'btns';
     const btn = (t, fn) => { const x = doc.createElement('button'); x.textContent = t; x.onclick = fn; btns.appendChild(x); };
-    btn('Clear ink memory', () => { memory.innerHTML = ''; focusInput(); });
+    btn('Clear ink memory', () => { memory.replaceChildren(); focusInput(); });
     btn('Reset settings', () => { S = { ...defaults }; commit(); buildPanel(); });
     btn('New page', () => { panel.classList.remove('open'); focusInput(); newPage(); });
     panel.appendChild(btns);
@@ -149,7 +154,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function toast(msg) {
     say(msg);
     toastEl.textContent = msg; toastEl.classList.add('on');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 1400);
+    win.clearTimeout(toastTimer); toastTimer = win.setTimeout(() => toastEl.classList.remove('on'), 1400);
   }
 
   /* ---------------- geometry ----------------
@@ -186,7 +191,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     // The beam is sized for a page that fills about 60% of the window width. In a narrower
     // window (such as an Obsidian pane) it widens with the page so the edges stay lit.
     const cols = pageCols();
-    if (cols !== ms.cols) { ms.cols = cols; memory.innerHTML = ''; }   // the letters moved, so white-out marks no longer fit
+    if (cols !== ms.cols) { ms.cols = cols; memory.replaceChildren(); }   // the letters moved, so white-out marks no longer fit
     root.setProperty('--cols', cols);
     root.setProperty('--paper-cols', cols + 2 * border());
     const pageW = (cols + 2 * border()) * FS * CH_RATIO;
@@ -413,8 +418,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }, { passive: false });
   let guideTimer = 0;
   function guideAfter(ms) {
-    clearTimeout(guideTimer);
-    guideTimer = setTimeout(() => moveGuide(caretPos.left, Math.min(70, S.glideMs)), ms);
+    win.clearTimeout(guideTimer);
+    guideTimer = win.setTimeout(() => moveGuide(caretPos.left, Math.min(70, S.glideMs)), ms);
   }
 
   /* ---------------- effects ---------------- */
@@ -459,7 +464,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function keyUp(code) {
     const k = keyEls[code]; if (!k) return;
     const held = win.performance.now() - (pressedAt[code] || 0);
-    setTimeout(() => k.classList.remove('down'), Math.max(0, 70 - held));   // a tap is always visible
+    win.setTimeout(() => k.classList.remove('down'), Math.max(0, 70 - held));   // a tap is always visible
   }
   function tapKey(code) { keyDown(code); keyUp(code); }
   function tapChar(ch) {
@@ -610,7 +615,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
      inside the editor they are a form feed character (U+000C), which renders with no width. */
   const getMarkdown = () => (hostLoaded ? serializeNote(ms.text(), noteMeta) : null);
   function saveNow() {
-    clearTimeout(saveTimer);
+    win.clearTimeout(saveTimer);
     if (!hostLoaded) return;   // never overwrite a note before it has been received
     host.save?.(getMarkdown());
   }
@@ -772,7 +777,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
   function closePicker() { if (!isOpen(sheetsOv)) return; sheetsOv.classList.remove('open'); focusInput(); }
   function renderPicker() {
-    sheetRow.innerHTML = '';
+    sheetRow.replaceChildren();
     pickItems.forEach((pg, i) => {
       const c = doc.createElement('div');
       c.className = 'sheet-card' + (pg ? ' paperish' : ' new') + (i === pick ? ' sel' : '');
@@ -826,7 +831,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   ];
   let cardRow = 0;
   function renderCard() {
-    card.innerHTML = '<h3>Settings</h3>';
+    card.replaceChildren(make('h3', { textContent: 'Settings' }));
     OPTS.forEach((o, r) => {
       const row = doc.createElement('div'); row.className = 'opt' + (r === cardRow ? ' sel' : '');
       const lbl = doc.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
@@ -853,13 +858,13 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (e.button !== 0) return;
       endHold();
       step();
-      const again = () => { step(); holding.timer = setTimeout(again, 70); };
-      holding = { done, timer: setTimeout(again, 400) };
+      const again = () => { step(); holding.timer = win.setTimeout(again, 70); };
+      holding = { done, timer: win.setTimeout(again, 400) };
     });
     button.addEventListener('click', (e) => { if (e.detail === 0) { step(); done(); } });   // pressed without a pointer
   }
   let holding = null;
-  function endHold() { if (!holding) return; clearTimeout(holding.timer); const { done } = holding; holding = null; done(); }
+  function endHold() { if (!holding) return; win.clearTimeout(holding.timer); const { done } = holding; holding = null; done(); }
   for (const type of ['pointerup', 'pointercancel', 'blur']) on(win, type, endHold);
   function setOpt(o, v) { if (o.get() === v) return; o.set(v); commit(); renderCard(); sayOpt(); sfx.key(); }
   function sayOpt() { const o = OPTS[cardRow]; say(`${o.label}: ${o.choices.find(([v]) => v === o.get())?.[1] ?? ''}`); }
@@ -961,7 +966,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
         strike(c); busy = true;
       }
     }
-    if (!ms.length) memory.innerHTML = '';
+    if (!ms.length) memory.replaceChildren();
     const before = caretPos.line;
     const caret = updateCaret({ fast: text.length <= 1 && removedLen <= 1, holdGuide: busy });
     if (caret.line > before && text && !text.includes('\n')) sfx.ratchet();  // soft wrap
@@ -978,7 +983,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     goalCol = null;
     saveText(); paginate(); render(); syncInput();
     updateCaret({ instant: true });
-    if (!ms.length) memory.innerHTML = '';
+    if (!ms.length) memory.replaceChildren();
     updateSuggest();
   }
   const undo = () => applyHistory(hist.undo(), true);
@@ -1115,7 +1120,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!mouseDown) textLayer.classList.toggle('over-link', !!linkAtPointer(e));
   });
   // the clicked line rolls onto the roller once the button is released
-  on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; setTimeout(() => updateCaret({}), 0); } });
+  on(win, 'mouseup', () => { if (mouseDown) { mouseDown = false; win.setTimeout(() => updateCaret({}), 0); } });
 
   /* ---------------- suggestions while a [[link]] is typed ----------------
      Typing inside "[[" lists matching notes on a slip under the typing line. The list is looked up
@@ -1137,10 +1142,10 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!q) { closeSuggest(); suggest.dismissed = -1; return; }
     if (q.from === suggest.dismissed) return;
     if (!suggest.find || suggest.start !== q.from) { suggest.find = host.linkSuggester(); suggest.start = q.from; suggest.query = null; }
-    if (!suggest.timer) suggest.timer = setTimeout(refreshSuggest, 0);
+    if (!suggest.timer) suggest.timer = win.setTimeout(refreshSuggest, 0);
   }
   function refreshSuggest() {
-    clearTimeout(suggest.timer); suggest.timer = 0;
+    win.clearTimeout(suggest.timer); suggest.timer = 0;
     const q = suggest.find && linkAtCaret();
     if (!q) { closeSuggest(); return; }
     if (q.query !== suggest.query) {
@@ -1185,7 +1190,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     slip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
   function closeSuggest() {
-    clearTimeout(suggest.timer);
+    win.clearTimeout(suggest.timer);
     suggest.timer = 0; suggest.find = null; suggest.start = -1; suggest.query = null; suggest.items = [];
     slip.classList.remove('open');
     input.removeAttribute('aria-activedescendant');
@@ -1362,8 +1367,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function dimHolder() {
     if (!holderOpen() || holder.classList.contains('beside')) return;
     holder.classList.add('dim');
-    clearTimeout(dimTimer);
-    dimTimer = setTimeout(() => holder.classList.remove('dim'), 1400);
+    win.clearTimeout(dimTimer);
+    dimTimer = win.setTimeout(() => holder.classList.remove('dim'), 1400);
   }
 
   let holderWheel = 0;
@@ -1577,7 +1582,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     sfx.ratchet();
     if (motion) lever.animate([{ rotate: '24deg' }, { rotate: '52deg', offset: .45 }, { rotate: '24deg' }],
       { duration: 460, easing: 'cubic-bezier(.3,.7,.4,1)' });
-    setTimeout(newPage, motion ? 220 : 0);
+    win.setTimeout(newPage, motion ? 220 : 0);
   });
 
   /* The shortcut row appears when the mouse moves and fades when typing resumes. */
@@ -1587,10 +1592,10 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   let stopDrag = null;
   function showHint(ms = 2500) {
     for (const x of [hint, sizer, ruler]) x.classList.add('show');
-    clearTimeout(hintTimer);
-    hintTimer = setTimeout(hideHint, ms);
+    win.clearTimeout(hintTimer);
+    hintTimer = win.setTimeout(hideHint, ms);
   }
-  function hideHint() { clearTimeout(hintTimer); if (!stopDrag) for (const x of [hint, sizer, ruler]) x.classList.remove('show'); }
+  function hideHint() { win.clearTimeout(hintTimer); if (!stopDrag) for (const x of [hint, sizer, ruler]) x.classList.remove('show'); }
   el.addEventListener('mousemove', (e) => {
     const moved = lastMouse && Math.hypot(e.clientX - lastMouse[0], e.clientY - lastMouse[1]) > 4;
     lastMouse = [e.clientX, e.clientY];
@@ -1653,7 +1658,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   sizer.append(bigger, sizeVal, smaller);
   for (const [x, dir] of [[bigger, 1], [smaller, -1]]) hold(x, () => {
     const v = Math.max(FS_MIN, Math.min(FS_MAX, S.fontSize + dir));
-    clearTimeout(hintTimer);
+    win.clearTimeout(hintTimer);
     if (v !== S.fontSize) { S.fontSize = v; apply(); sfx.ratchet(); say(`Type size ${v}`); }
   }, () => { saveSettings(); showHint(1800); focusInput(); });
   // Declared as a function so apply() can call it before this section has run.
@@ -1664,11 +1669,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     up.disabled = S.fontSize >= FS_MAX; down.disabled = S.fontSize <= FS_MIN;
   }
   sizer.addEventListener('mousedown', (e) => e.preventDefault());
-  sizer.addEventListener('mouseenter', () => clearTimeout(hintTimer));
-  ruler.addEventListener('mouseenter', () => clearTimeout(hintTimer));
+  sizer.addEventListener('mouseenter', () => win.clearTimeout(hintTimer));
+  ruler.addEventListener('mouseenter', () => win.clearTimeout(hintTimer));
   ruler.addEventListener('mouseleave', () => showHint(1200));
   sizer.addEventListener('mouseleave', () => { showHint(1200); });
-  hint.addEventListener('mouseenter', () => clearTimeout(hintTimer));
+  hint.addEventListener('mouseenter', () => win.clearTimeout(hintTimer));
   hint.addEventListener('mouseleave', () => showHint(1200));
   hint.addEventListener('mousedown', (e) => e.preventDefault());
   hint.addEventListener('click', (e) => {
@@ -1683,7 +1688,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
 
   /* ---------------- persistence & boot ---------------- */
   let saveTimer = 0;
-  function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
+  function saveText() { win.clearTimeout(saveTimer); saveTimer = win.setTimeout(saveNow, 300); }
   if (hostLoaded) { const n = parseNote(host.markdown); ms = new Doc(n.text, ms.cols); noteMeta = n.meta; }
 
   // Re-measure when the container changes size (window resize, Obsidian pane resize).
@@ -1696,7 +1701,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   el.addEventListener('mousedown', (e) => {
     if (e.target.closest && e.target.closest('.overlay, #hint, #sizer, #ruler, #holder, #suggest')) return;
     if (holderOpen() && !textLayer.contains(e.target)) closeHolder();
-    if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== input) setTimeout(focusInput);
+    if (!panel.contains(e.target) && e.target !== lamp && e.target !== cord && e.target !== input) win.setTimeout(focusInput);
   });
 
   buildPanel();
@@ -1708,7 +1713,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   showHint(6000);
   if (EMBED) el.classList.add('embed');
   // The context starts suspended until the first key (a user gesture) resumes it.
-  const audioTimer = setTimeout(() => { if (!destroyed && S.sound) makeAudio(); }, 400);
+  const audioTimer = win.setTimeout(() => { if (!destroyed && S.sound) makeAudio(); }, 400);
 
   return {
     /** Show a note. Settings, when given, replace the current ones. */
@@ -1721,7 +1726,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (ms.length !== n.text.length || ms.text() !== n.text) {
         flushPaste();
         closeSuggest(); saidPage = -1;
-        ms = new Doc(n.text, ms.cols); hist.clear(); memory.innerHTML = '';
+        ms = new Doc(n.text, ms.cols); hist.clear(); memory.replaceChildren();
         sel = { anchor: n.text.length, head: n.text.length };
       } else if (first) sel = { anchor: n.text.length, head: n.text.length };
       syncInput();
@@ -1770,7 +1775,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       saveNow();
       resizeObs.disconnect();
       cleanups.forEach((f) => f());
-      clearTimeout(saveTimer); clearTimeout(hintTimer); clearTimeout(toastTimer); clearTimeout(guideTimer); clearTimeout(audioTimer); clearTimeout(dimTimer); clearTimeout(suggest.timer); clearTimeout(holding?.timer);
+      win.clearTimeout(saveTimer); win.clearTimeout(hintTimer); win.clearTimeout(toastTimer); win.clearTimeout(guideTimer); win.clearTimeout(audioTimer); win.clearTimeout(dimTimer); win.clearTimeout(suggest.timer); win.clearTimeout(holding?.timer);
       if (roll) win.cancelAnimationFrame(roll.raf);
       if (pasting) win.cancelAnimationFrame(pasting.raf);
       if (ac) ac.close();

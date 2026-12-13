@@ -3,24 +3,19 @@
 A distraction-free writing surface that behaves like a typewriter. The page sits on a roller,
 the current line is always the one being typed, and every keystroke is struck onto the paper.
 
-Typist is an Obsidian plugin (in development) with a standalone browser page built from the
-same source.
+Typist is a plugin for Obsidian on the desktop. It edits your ordinary Markdown notes.
 
 ![A teak typewriter under a lamp, with the first lines of a chapter on the paper](docs/images/typewriter.jpg)
 
-## Building
+## Installing
 
-```sh
-npm install
-npm run build
-```
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Typist**, then install and
+enable it. Until it is listed there, download `main.js`, `manifest.json` and `styles.css` from the
+latest release into `.obsidian/plugins/typist/` in your vault, and enable **Typist** under
+**Settings → Community plugins**.
 
-| Output | Use |
-| --- | --- |
-| `dist/obsidian/typist/` | The Obsidian plugin: `main.js`, `manifest.json`, `styles.css` |
-| `dist/web/index.html` | Standalone page; open it in a Chromium-based browser |
-
-`npm run screenshots` takes this page's pictures again (it needs Chrome).
+To start, open a note and click the keyboard icon in the ribbon, run the command **Typist: Open
+current note**, or choose **Open in Typist** from a file's menu. Esc returns to the normal editor.
 
 ## Using it
 
@@ -32,7 +27,7 @@ npm run build
 | ⌘ ⇧ E | Switch eraser (correction fluid / vanishing ink) |
 | ⌘ ⇧ F | Fullscreen |
 | Esc | Back to the Markdown editor (Obsidian) |
-| ⌥ ⌘ . | Fine-tuning panel (development) |
+| ⌥ ⌘ . | Fine-tuning panel |
 
 The left roller knob opens the pages, the right knob opens settings, the lever starts a new page,
 and the lamp switches the light. Scrolling turns the roller: it moves the cursor line by line and
@@ -137,19 +132,37 @@ the place of Cmd and Option. Click to place the caret, drag to select, double-cl
 triple-click for a paragraph. Input methods and dead keys compose in place. Undo groups typing
 into phrases, and a paste is one step. Tabs advance to the next stop of four columns.
 
-## Trying it in Obsidian
-
-```sh
-npm run build
-npm run install:obsidian -- "/path/to/test vault"
-```
-
-Then enable **Typist** under Settings → Community plugins (or reload Obsidian if it was already
-enabled). Open a note and use the keyboard ribbon icon, the command **Typist: Open current note in
-Typist**, or **Open in Typist** in a file's menu. Esc returns to the normal editor.
+## Commands
 
 Every Typist action is also an Obsidian command (Show pages, Show settings, New page, Switch
 eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Obsidian's settings.
+
+## Privacy
+
+Typist makes no network requests, collects nothing, and needs no account. It reads and writes only
+notes in your vault, through Obsidian. A web link you click opens in your browser.
+
+## Building from source
+
+```sh
+npm install
+npm run build
+```
+
+| Output | Use |
+| --- | --- |
+| `dist/obsidian/typist/` | The Obsidian plugin: `main.js`, `manifest.json`, `styles.css` |
+| `dist/web/index.html` | Standalone page; open it in a Chromium-based browser |
+
+`npm run screenshots` takes this page's pictures again (it needs Chrome).
+
+To try a build in a vault:
+
+```sh
+npm run install:obsidian -- "/path/to/test vault"
+```
+
+Pushing a tag that matches the version in `manifest.json` builds the plugin and drafts a release.
 
 ## Source
 
@@ -181,3 +194,7 @@ eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Ob
   sidebar: geometry, keys and scrolling stay in the pane, saving through the host, tear-down.
 
 Set `CHROME_PATH` if Chrome is not in the default macOS location.
+
+## License
+
+[MIT](LICENSE)

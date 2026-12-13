@@ -41,7 +41,7 @@ export default class TypistPlugin extends Plugin {
   }
 
   async onload(): Promise<void> {
-    this.settings = (await this.loadData()) ?? {};
+    this.settings = ((await this.loadData()) as Settings | null) ?? {};
 
     this.registerView(VIEW_TYPE, (leaf) => new TypistView(leaf, this));
 
@@ -49,17 +49,24 @@ export default class TypistPlugin extends Plugin {
     // search or quick switcher loads into the machine instead of the normal editor.
     // "Back to editor" (or the ribbon button) is the way out.
     const proto = WorkspaceLeaf.prototype;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- always called with the tab as `this`, below
     const original = proto.setViewState;
-    const plugin = this;
-    proto.setViewState = function (this: WorkspaceLeaf, state: ViewState, eState?: unknown) {
+    let active = true;
+    const redirect = (leaf: WorkspaceLeaf, state: ViewState): ViewState => {
       const file = state?.state?.file;
-      if (state?.type === 'markdown' && !plugin.leaving.has(this) && typeof file === 'string' && file.endsWith('.md')
-        && (this.view instanceof TypistView || plugin.asksForTypist(this, file))) {
-        state = { ...state, type: VIEW_TYPE, state: { file } };
-      }
-      return original.call(this, state, eState);
+      return active && state?.type === 'markdown' && !this.leaving.has(leaf) && typeof file === 'string' && file.endsWith('.md')
+        && (leaf.view instanceof TypistView || this.asksForTypist(leaf, file))
+        ? { ...state, type: VIEW_TYPE, state: { file } } : state;
     };
-    this.register(() => { proto.setViewState = original; });
+    const patched = function (this: WorkspaceLeaf, state: ViewState, eState?: unknown) {
+      return original.call(this, redirect(this, state), eState);
+    };
+    proto.setViewState = patched;
+    this.register(() => {
+      active = false;
+      // Another plugin may have wrapped the method since; then leave its wrapper in place.
+      if (proto.setViewState === patched) proto.setViewState = original;
+    });
 
     // If a Typist tab still turned into the normal editor by some other route, put it back. Notes with
     // `typist: true` that were opened by such a route, or before their properties were read, switch here.
@@ -85,7 +92,7 @@ export default class TypistPlugin extends Plugin {
 
     this.addCommand({
       id: 'open-in-typist',
-      name: 'Open current note in Typist',
+      name: 'Open current note',
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const ok = !!file && file.extension === 'md' && !this.app.workspace.getActiveViewOfType(TypistView);

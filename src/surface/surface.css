@@ -248,9 +248,10 @@
 #slot { display: none; }
 .typist.machine-paper #slot {
   display: block; position: fixed; left: 0; right: 0; top: var(--roller-top); bottom: 0; z-index: 3;
-  background: linear-gradient(to bottom, #cfc7b9 0, #ddd6c9 5px, #e0d9cd 40%, #d6cec1 100%);
+  overflow: hidden; background: var(--room);
   box-shadow: 0 -1px 0 rgba(60,50,38,.35), 0 -5px 9px rgba(40,32,22,.16), inset 0 1px 0 rgba(255,255,255,.5);
 }
+#slot #lightIn { top: calc(-1 * var(--roller-top)); left: 0; isolation: isolate; }
 .typist.machine-paper #machine { display: none; }
 .typist.machine-paper #page { width: 100cqw; }
 .typist.machine-paper #sheet { box-shadow: none; border-radius: 0; }

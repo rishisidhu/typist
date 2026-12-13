@@ -70,7 +70,7 @@ export class TypistView extends TextFileView {
         settings: this.plugin.settings,
         embedded: true,
         save: () => this.requestSave(),
-        saveSettings: (settings) => { void this.plugin.updateSettings(settings); },
+        saveSettings: (settings) => { void this.plugin.updateSettings(settings, this); },
         exit: () => { void this.plugin.closeTypist(this.leaf); },
         openLink: (target) => this.describe(target),
         linkSuggester: () => this.linkSuggester(),

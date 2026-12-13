@@ -21,7 +21,7 @@ const STUB = `
   }
   export class Plugin {
     constructor(app) { this.app = app; this.cleanups = []; }
-    async loadData() { return null; } registerView(t, f) { this.app.views[t] = f; } register(f) { this.cleanups.push(f); }
+    async loadData() { return null; } async saveData(d) { this.saved = d; } registerView(t, f) { this.app.views[t] = f; } register(f) { this.cleanups.push(f); }
     addRibbonIcon() {} addCommand() {} registerEvent() {}
     unload() { this.onunload(); this.cleanups.forEach((f) => f()); }
   }
@@ -49,13 +49,14 @@ async function setup(properties) {
   const app = {
     views: {}, onOpen: (leaf) => { if (leaf.view.getViewType() === 'typist') plugin.typistLeaves.add(leaf); },
     metadataCache: { getCache: (p) => (p in properties ? { frontmatter: properties[p] } : null), on },
-    workspace: { on, onLayoutReady: (f) => f(), iterateAllLeaves: (f) => leaves.forEach(f), getActiveViewOfType: () => null, getMostRecentLeaf: () => leaves[0] },
+    workspace: { on, onLayoutReady: (f) => f(), iterateAllLeaves: (f) => leaves.forEach(f), getActiveViewOfType: () => null, getLeavesOfType: (t) => leaves.filter((l) => l.view?.getViewType() === t), getMostRecentLeaf: () => leaves[0] },
   };
   const plugin = new TypistPlugin(app);
   await plugin.onload();
   const leaf = new WorkspaceLeaf(app); leaves.push(leaf);
   return {
     plugin, leaf, properties,
+    addLeaf: () => { const l = new WorkspaceLeaf(app); leaves.push(l); return l; },
     open: (file, l = leaf) => l.setViewState({ type: 'markdown', state: { file } }),
     fire: async (name) => { events[name].forEach((f) => f()); await tick(); },
     shows: () => `${leaf.view.getViewType()} ${leaf.view.file.path}`,
@@ -104,4 +105,17 @@ test('a tab showing Typist stays in Typist, and unloading restores Obsidian', as
   await t.open('b.md'); await t.open('a.md'); assert.equal(t.shows(), 'typist a.md');
   t.plugin.unload();
   await t.open('b.md'); assert.equal(t.shows(), 'markdown b.md');
+});
+
+test('settings changed in one tab reach the others', async () => {
+  const t = await setup({ 'b.md': { typist: true }, 'c.md': { typist: true } });
+  const other = t.addLeaf();
+  await t.open('b.md'); await t.open('c.md', other);
+  const got = [];
+  for (const l of [t.leaf, other]) l.view.surface = { setSettings: (s) => got.push([l.view.file.path, s]) };
+  const settings = { machine: 'paper', columns: 80 };
+  await t.plugin.updateSettings(settings, t.leaf.view);
+  assert.deepEqual(got, [['c.md', settings]]);
+  assert.deepEqual(t.plugin.saved, settings);
+  t.plugin.unload();
 });

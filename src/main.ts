@@ -146,8 +146,12 @@ export default class TypistPlugin extends Plugin {
     document.body.removeClass('typist-active');
   }
 
-  async updateSettings(settings: Settings): Promise<void> {
+  /** Save settings changed in `source` and pass them to every other open Typist tab. */
+  async updateSettings(settings: Settings, source: TypistView): Promise<void> {
     this.settings = settings;
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+      if (leaf.view instanceof TypistView && leaf.view !== source) leaf.view.surface?.setSettings(settings);
+    }
     await this.saveData(settings);
   }
 

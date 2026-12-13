@@ -76,6 +76,8 @@ export interface Surface {
   toggleEraser(): void;
   /** Move the margins: 1 for longer lines, -1 for shorter. */
   moveMargins(dir: 1 | -1): void;
+  /** Take over settings changed elsewhere, without saving them again. */
+  setSettings(settings: Settings): void;
   toggleFullscreen(): void;
   destroy(): void;
 }

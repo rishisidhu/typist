@@ -277,6 +277,27 @@ for (const m of ['roller', 'paper', 'full']) {
   check(`Machine mode "${m}" applies and typebar taps`, (m === 'full' ? !/machine-/.test(st.cls) : st.cls.includes('machine-' + m)) && st.bar > 0);
   await p.keyboard.press('Backspace'); await wait(400);
 }
+{
+  // Switching in the card changes the machine and nothing else, at any width and margin setting.
+  const vp = p.viewport(), seen = [];
+  for (const [width, columns, fontSize] of [[vp.width, 62, 20], [vp.width, 0, 14], [1700, 0, 20], [600, 62, 24]]) {
+    await p.setViewport({ ...vp, width });
+    await ev((c) => { const s = JSON.parse(localStorage.getItem('typist.settings.v4')); Object.assign(s, c, { machine: 'full', lampShape: 'spot', sound: false, inkMemory: true }); localStorage.setItem('typist.settings.v4', JSON.stringify(s)); }, { columns, fontSize });
+    await p.reload({ waitUntil: 'networkidle0' }); await wait(300);
+    const state = () => ev(() => { const el = document.querySelector('.typist'), v = (n) => getComputedStyle(el).getPropertyValue(n);
+      const { machine, ...rest } = JSON.parse(localStorage.getItem('typist.settings.v4')); const line = [...document.querySelectorAll('#lines .line')].find((n) => n.textContent.trim());
+      return { machine, rest: JSON.stringify([rest, ['--cols', '--paper-cols', '--fs', '--cw', '--bu', '--roller-top'].map(v), Math.round(line?.getBoundingClientRect().left ?? 0), typist.selection(), typist.text()]) }; });
+    const start = await state();
+    for (const m of ['Roller only', 'Paper only', 'Full']) {
+      await ev((m) => { typist.toggleSettings(); [...document.querySelectorAll('#card .choice')].find((c) => c.textContent === m && c.closest('.opt').textContent.startsWith('Machine')).click(); typist.toggleSettings(); }, m);
+      await wait(120);
+      const now = await state();
+      if (now.rest !== start.rest) seen.push(`${width}/${columns} ${m}: ${start.rest} -> ${now.rest}`);
+    }
+  }
+  check('Switching the machine changes no other setting, size, margin or position', !seen.length, seen.join(' ; ').slice(0, 900));
+  await p.setViewport(vp);
+}
 check('The room and lamp are the same in every mode', lights.size === 1, [...lights].join(' | '));
 check('The typing line is at eye level, at the same height in every mode', lineY.full > .4 && lineY.full < .65
   && Math.abs(lineY.roller - lineY.full) < .002 && Math.abs(lineY.paper - lineY.full) < .002, JSON.stringify(lineY));

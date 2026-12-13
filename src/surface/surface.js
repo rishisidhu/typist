@@ -160,8 +160,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /* Letter size and line length are separate. The type is always the size chosen; in a window too
      small for the line, the line gets shorter. (Only a window that cannot hold even the shortest
      line shrinks the type.) */
-  /** Width the paper may take. Beside it show the ends of the roller and its lever. */
-  const pageRoom = () => (S.machine === 'paper' ? W() - 24 : Math.min(W() * .94, W() - 130));
+  /** Width the paper may take, leaving room for the ends of the roller and its lever. The same for
+      every machine setting, so switching between them never wraps the text differently. */
+  const pageRoom = () => Math.min(W() * .94, W() - 130);
   const typeSize = () => Math.max(FS_FLOOR, Math.min(S.fontSize, Math.floor(pageRoom() / ((COLS_MIN + 2 * BORDER_MIN) * CH_RATIO))));
   const roomCols = () => Math.floor(pageRoom() / (typeSize() * CH_RATIO) + .01);
   /** The longest line the window holds: the borders at their narrowest. */
@@ -332,6 +333,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
 
   /* ---------------- type guide + caret ---------------- */
   let caretPos = { left: 0, top: 0, line: 0 };
+  // The desk in front of the paper (Paper only) lies in the same lamp light as the rest of the room.
+  $('#slot').appendChild($('#lightIn').cloneNode(true));
   const pageLeft = () => page.getBoundingClientRect().left - el.getBoundingClientRect().left;
   function moveGuide(left, ms) {
     tguide.style.transitionDuration = ms + 'ms';
@@ -1703,6 +1706,12 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     undo,
     redo,
     settings: () => ({ ...S }),
+    /** Take over settings changed elsewhere (another tab), without saving them again. */
+    setSettings(settings) {
+      S = readSettings(settings);
+      apply(); buildPanel();
+      if (isOpen(cardOv)) renderCard();
+    },
     togglePages: () => (isOpen(sheetsOv) ? closePicker() : openPicker()),
     toggleSettings: () => (isOpen(cardOv) ? closeCard() : openCard()),
     /** Close whatever is open over the page. Returns false if nothing was open. */

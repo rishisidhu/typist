@@ -14,6 +14,21 @@ export default class TypistPlugin extends Plugin {
   private leaving = new WeakSet<WorkspaceLeaf>();
   /** Tabs that show Typist, until the writer chooses Back to editor. */
   typistLeaves = new WeakSet<WorkspaceLeaf>();
+  /** The note each tab was last checked for `typist: true`, so it is checked once each time it is opened. */
+  private checked = new WeakMap<WorkspaceLeaf, string>();
+
+  /**
+   * Whether a note just opened in `leaf` asks for Typist with `typist: true` in its properties.
+   * Asked once per opening: after Back to editor, or when the property is added while the note is
+   * being edited, the tab stays as it is.
+   */
+  private asksForTypist(leaf: WorkspaceLeaf, path: string): boolean {
+    if (this.checked.get(leaf) === path) return false;
+    const cache = this.app.metadataCache.getCache(path);
+    if (!cache) return false;   // not read yet; asked again when it has been
+    this.checked.set(leaf, path);
+    return cache.frontmatter?.typist === true;
+  }
 
   pushManuscript(leaf: WorkspaceLeaf, m: Manuscript): void {
     const list = this.manuscripts.get(leaf) ?? [];
@@ -38,25 +53,29 @@ export default class TypistPlugin extends Plugin {
     const plugin = this;
     proto.setViewState = function (this: WorkspaceLeaf, state: ViewState, eState?: unknown) {
       const file = state?.state?.file;
-      if (state?.type === 'markdown' && this.view instanceof TypistView && !plugin.leaving.has(this)
-        && typeof file === 'string' && file.endsWith('.md')) {
+      if (state?.type === 'markdown' && !plugin.leaving.has(this) && typeof file === 'string' && file.endsWith('.md')
+        && (this.view instanceof TypistView || plugin.asksForTypist(this, file))) {
         state = { ...state, type: VIEW_TYPE, state: { file } };
       }
       return original.call(this, state, eState);
     };
     this.register(() => { proto.setViewState = original; });
 
-    // If a Typist tab still turned into the normal editor by some other route, put it back.
+    // If a Typist tab still turned into the normal editor by some other route, put it back. Notes with
+    // `typist: true` that were opened by such a route, or before their properties were read, switch here.
     const restore = () => {
       this.app.workspace.iterateAllLeaves((leaf) => {
         const view = leaf.view;
-        if (view instanceof MarkdownView && view.file && this.typistLeaves.has(leaf) && !this.leaving.has(leaf)) {
+        if (view instanceof MarkdownView && view.file && !this.leaving.has(leaf)
+          && (this.typistLeaves.has(leaf) || this.asksForTypist(leaf, view.file.path))) {
           void leaf.setViewState({ type: VIEW_TYPE, state: { file: view.file.path }, active: leaf === this.app.workspace.getMostRecentLeaf() });
         }
       });
     };
     this.registerEvent(this.app.workspace.on('file-open', restore));
     this.registerEvent(this.app.workspace.on('layout-change', restore));
+    this.registerEvent(this.app.metadataCache.on('resolved', restore));
+    this.app.workspace.onLayoutReady(restore);
 
     this.addRibbonIcon(ICON, 'Open in Typist', () => {
       const view = this.app.workspace.getActiveViewOfType(TypistView);
@@ -151,6 +170,7 @@ export default class TypistPlugin extends Plugin {
     const path = view.file.path;
     await view.save();
     this.typistLeaves.delete(leaf);
+    this.checked.set(leaf, path);
     this.leaving.add(leaf);
     try {
       await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source' }, active: true });

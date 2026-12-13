@@ -49,6 +49,16 @@ A tab showing Typist stays in Typist: open another note in it (from the file lis
 quick switcher or a link elsewhere) and it loads into the machine. **Back to editor**, or the
 ribbon button, returns the tab to Obsidian's editor.
 
+To have a note always open in Typist, add this to its properties:
+
+```yaml
+---
+typist: true
+---
+```
+
+**Back to editor** still works on such a note; it opens in Typist again the next time you open it.
+
 ## Links
 
 Type `[[` and a list of notes appears at the typing line, narrowing as you type; aliases are
@@ -120,6 +130,7 @@ eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Ob
   and undo grouping.
 - `tests/markdown.test.mjs`: how links, emphasis, headings, quotes, lists and code fences are
   shown off the typing paragraph.
+- `tests/plugin.test.mjs`: which tabs show Typist, with a stand-in for Obsidian's workspace.
 - `tests/links.test.mjs`: finding the `[[link]]` being typed at the caret.
 - `tests/features.test.mjs`: every feature on the standalone page (typebar, keyboard, erasers,
   paste, paging, lamp, settings, persistence, machine modes), verified through what appears on

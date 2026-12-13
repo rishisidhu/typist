@@ -262,7 +262,7 @@ check('Text survives reload', (await text()) === saved);
 check('Saved markdown uses the page-break div', (await ev(() => localStorage.getItem('typist.doc'))).includes('page-break-after: always'));
 
 // 18 machine modes
-const lineY = {};
+const lineY = {}, lights = new Set();
 for (const m of ['roller', 'paper', 'full']) {
   await ev((m) => { const s = JSON.parse(localStorage.getItem('typist.settings.v4')); s.machine = m; localStorage.setItem('typist.settings.v4', JSON.stringify(s)); }, m);
   await p.reload({ waitUntil: 'networkidle0' }); await wait(400);
@@ -271,11 +271,13 @@ for (const m of ['roller', 'paper', 'full']) {
     const animate = bar.animate.bind(bar); bar.animate = (...a) => { window.__taps++; return animate(...a); }; });
   await p.keyboard.type('m'); await wait(60);
   const st = await ev(() => ({ cls: document.querySelector('.typist').className, bar: window.__taps,
+    light: ['--room', '--bu', '--pool-rx', '--pool-ry', '--shade', '--spread'].map((n) => getComputedStyle(document.querySelector('.typist')).getPropertyValue(n)).join(),
     lineY: document.querySelector('#input').getBoundingClientRect().top / innerHeight }));
-  lineY[m] = st.lineY;
+  lineY[m] = st.lineY; lights.add(st.light);
   check(`Machine mode "${m}" applies and typebar taps`, (m === 'full' ? !/machine-/.test(st.cls) : st.cls.includes('machine-' + m)) && st.bar > 0);
   await p.keyboard.press('Backspace'); await wait(400);
 }
+check('The room and lamp are the same in every mode', lights.size === 1, [...lights].join(' | '));
 check('The typing line is at eye level, at the same height in every mode', lineY.full > .4 && lineY.full < .65
   && Math.abs(lineY.roller - lineY.full) < .002 && Math.abs(lineY.paper - lineY.full) < .002, JSON.stringify(lineY));
 console.log(results.join('\n'));

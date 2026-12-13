@@ -45,7 +45,7 @@ their text; `---` is typed across the page. The note itself is never changed.
 
 ## Machine settings
 
-**Full** shows the whole typewriter, **Roller only** just the roller, and **Paper only** a sheet
+**Full** shows the whole teak typewriter, **Roller only** just the roller, and **Paper only** a sheet
 coming up through a slot in the desk. The typing line is at eye level in all three, so the first
 line of a new page is in front of you rather than at the bottom of the screen.
 

@@ -185,7 +185,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     root.setProperty('--cols', cols);
     root.setProperty('--paper-cols', cols + 2 * border());
     const pageW = (cols + 2 * border()) * FS * CH_RATIO;
-    root.setProperty('--bu', S.machine === 'paper' ? '1cqw' : Math.max(W() / 100, pageW / 60).toFixed(2) + 'px');
+    root.setProperty('--bu', Math.max(W() / 100, pageW / 60).toFixed(2) + 'px');
     LH = Math.round(FS * 1.6);
     root.setProperty('--lh', LH + 'px');
     measureCW();

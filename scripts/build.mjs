@@ -40,7 +40,7 @@ const app = (await bundle('web.js')).replace(/<\/script/gi, '<\\/script');
 const head = `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Typist</title>`;
-const pageStyle = `<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #3f3831; } #typist { height: 100%; }</style>`;
+const pageStyle = `<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #cbc4b8; } #typist { height: 100%; }</style>`;
 const body = `<div id="typist"></div>\n<script>\n${app}</script>`;
 fs.mkdirSync(out('web'), { recursive: true });
 fs.writeFileSync(out('web', 'index.html'),

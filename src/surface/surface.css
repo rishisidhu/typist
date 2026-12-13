@@ -1,5 +1,5 @@
 .typist {
-  --room: #3f3831;
+  --room: #cbc4b8;    /* the same pale wall and desk behind every machine setting */
   --paper: #f1ece2;
   --ink: #26221d;
   --ink-strong: #0d0b09;
@@ -16,6 +16,9 @@
   --paper-cols: 74;   /* set from JS: the same with the blank borders */
   --roller-top: 70cqh; /* set from JS: just under the typing line */
   --font: "Courier New", Courier, monospace;
+  /* Teak: fine pores and broad figure, both stretched along the grain. */
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='240'><filter id='w' color-interpolation-filters='sRGB' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='0.006 0.42' numOctaves='3' seed='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.27  0 0 0 0 0.12  0 0 0 0 0.04  1.5 0 0 0 -.62'/></filter><rect width='100%' height='100%' filter='url(%23w)'/></svg>"),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1100' height='320'><filter id='w' color-interpolation-filters='sRGB' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='0.0022 0.034' numOctaves='4' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.17  0 0 0 0 0.06  1.5 0 0 0 -.6'/></filter><rect width='100%' height='100%' filter='url(%23w)'/></svg>");
 }
 /* The surface fills its container. Containment makes the container the reference for
    fixed-position layers, and container units (cqw, cqh) size everything to it. */
@@ -205,14 +208,12 @@
   top: var(--roller-top); bottom: 0; width: min(calc(var(--paper-cols) * var(--cw, 1ch) + 98px), 100cqw);
   font-size: var(--fs);
 }
-/* Machine body: noise texture over a vertical gradient, 1px top highlight. */
+/* Machine body: oiled teak with a lit top edge. */
 #machine .body {
   position: absolute; left: 0; right: 0; top: 30px; bottom: -20px;
   border-radius: 22px 22px 0 0;
-  background:
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .95  0 0 0 0 .9  0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>"),
-    linear-gradient(to bottom, #2c2926 0%, #211f1c 28%, #181715 100%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 -6px 24px rgba(0,0,0,.35);
+  background: var(--grain), linear-gradient(to bottom, #bd8149 0%, #b0743d 30%, #98602f 100%);
+  box-shadow: inset 0 1px 0 rgba(255,232,200,.45), inset 0 3px 6px rgba(255,220,175,.16), 0 -6px 24px rgba(0,0,0,.28);
 }
 #machine .body::after {   /* ambient occlusion: where the roller meets the body */
   content: ""; position: absolute; left: 4%; right: 4%; top: 0; height: 34px;
@@ -220,17 +221,17 @@
 }
 #machine .roller {
   position: absolute; left: 44px; right: 44px; top: 0; height: 46px; border-radius: 23px / 23px;
-  background: linear-gradient(to bottom, #4d4843 0%, #2a2724 16%, #141312 52%, #070707 100%);
-  box-shadow: 0 -4px 8px rgba(0,0,0,.22), 0 8px 12px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14);
+  background: linear-gradient(to bottom, rgba(255,226,185,.5) 0%, rgba(255,214,165,.14) 20%, rgba(40,16,4,.12) 52%, rgba(30,11,2,.66) 100%), var(--grain), #a86c38;
+  box-shadow: 0 -4px 8px rgba(0,0,0,.22), 0 8px 12px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,236,208,.5);
 }
-#machine .roller::after {   /* specular streak on the rubber */
+#machine .roller::after {   /* the lamp along the oiled wood */
   content: ""; position: absolute; left: 14px; right: 14px; top: 8px; height: 2px; border-radius: 2px;
-  background: rgba(255,255,255,.10);
+  background: rgba(255,240,215,.28);
 }
 #machine .knob {
   position: absolute; top: -5px; width: 38px; height: 56px; border-radius: 11px;
-  background: repeating-linear-gradient(to bottom, #2f2b27 0 3px, #191715 3px 6px);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.05), 0 6px 10px rgba(0,0,0,.45);
+  background: linear-gradient(90deg, rgba(30,11,2,.42), rgba(255,224,180,.2) 40%, rgba(30,11,2,.5)), repeating-linear-gradient(to bottom, #8a5529 0 4px, #5e3617 4px 6px);
+  box-shadow: inset 0 0 0 1px rgba(255,226,185,.14), 0 6px 10px rgba(0,0,0,.35);
 }
 #machine .knob.l { left: 4px; } #machine .knob.r { right: 4px; }
 #machine .knob { cursor: pointer; transition: filter .2s; }
@@ -253,8 +254,10 @@
 .typist.machine-paper #machine { display: none; }
 .typist.machine-paper #page { width: 100cqw; }
 .typist.machine-paper #sheet { box-shadow: none; border-radius: 0; }
-.typist.machine-paper #hint, .typist.machine-paper #toast { color: rgba(38,34,29,.55); }
-.typist.machine-paper #hint span:hover { color: rgba(38,34,29,.9); }
+/* On the pale desk the hints are dark; on the teak they stay light. */
+.typist:is(.machine-paper, .machine-roller) :is(#hint, #toast) { color: rgba(38,34,29,.6); }
+.typist:is(.machine-paper, .machine-roller) #hint span:hover { color: rgba(38,34,29,.95); }
+.typist.lamp-unlit:is(.machine-paper, .machine-roller) :is(#hint, #hint span:hover, #toast) { color: rgba(236,226,210,.8); }
 /* Paper lever (right side): pulling it replaces the sheet. */
 #machine .lever {
   position: absolute; right: 21px; top: -44px; width: 4px; height: 42px; border-radius: 2px;
@@ -264,7 +267,7 @@
 }
 #machine .lever::before {
   content: ""; position: absolute; left: -5px; top: -10px; width: 14px; height: 14px; border-radius: 50%;
-  background: radial-gradient(circle at 40% 35%, #4d4843 0%, #1b1917 60%, #0c0b0a 100%);
+  background: radial-gradient(circle at 40% 32%, #cf9760 0%, #8a5529 55%, #55300f 100%);
   box-shadow: 0 1px 2px rgba(0,0,0,.5);
 }
 #machine .lever::after {   /* larger invisible hit area */
@@ -279,7 +282,7 @@
 }
 #machine .bail i {
   position: absolute; top: -3px; width: 26px; height: 10px; border-radius: 5px;
-  background: linear-gradient(#3b3733, #141312); box-shadow: 0 1px 2px rgba(0,0,0,.5);
+  background: linear-gradient(#8a5529, #4c2a10); box-shadow: 0 1px 2px rgba(0,0,0,.5);
 }
 #machine .bail i:first-child { left: 22%; } #machine .bail i:last-child { right: 22%; }
 
@@ -298,8 +301,8 @@
   letter-spacing: .02em; color: #736a5f;
   background: radial-gradient(circle at 50% 28%, #f3eee5 0%, #e6dfd2 62%, #d9d1c3 100%);
   box-shadow:
-    0 0 0 1.5px #0d0c0b,                 /* hairline rim */
-    0 1.5px 0 1.5px #090807,             /* the edge you see because the key stands up */
+    0 0 0 1.5px #3a2110,                 /* hairline rim */
+    0 1.5px 0 1.5px #2a1608,             /* the edge you see because the key stands up */
     0 4px 7px rgba(0,0,0,.42);           /* soft cast shadow, lamp above */
   transition: transform 45ms ease-out, box-shadow 45ms ease-out, background 45ms;
 }
@@ -308,7 +311,7 @@
 #machine .key.down {
   transform: translateY(1.5px);
   background: radial-gradient(circle at 50% 28%, #e8e2d6 0%, #dad2c4 62%, #cec5b5 100%);
-  box-shadow: 0 0 0 1.5px #0d0c0b, 0 0 0 1.5px #090807, 0 1px 2px rgba(0,0,0,.45);
+  box-shadow: 0 0 0 1.5px #3a2110, 0 0 0 1.5px #2a1608, 0 1px 2px rgba(0,0,0,.45);
 }
 
 /* the type guide: always visible, marks where the next letter lands */
@@ -338,11 +341,9 @@
   mask-composite: intersect;
   transition: background .4s;
 }
-/* The pool of light on the typing line. Paper only has no dark room behind the sheet, so there the
-   pool reaches up the whole page; otherwise the text would sit in a dark band between the lamp's
-   cone and the pool. */
-.typist { --pool-rx: .42; --pool-ry: 48cqh; }
-.typist.machine-paper { --pool-rx: .6; --pool-ry: 95cqh; }
+/* The pool of light on the typing line, reaching up the page so no dark band lies between it and the
+   lamp's cone. The lamp lights every machine setting the same way. */
+.typist { --pool-rx: .6; --pool-ry: 95cqh; }
 /* Spot vs wide: the wide lamp is a long tube that lights the page evenly. */
 .typist { --lamp-half: 43px; }
 .typist.lamp-wide { --lamp-half: min(40cqw, 620px); }
@@ -414,13 +415,13 @@
   position: fixed; z-index: 6; pointer-events: none; left: 50%; translate: -50% 0;
   font: 500 10.5px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif;
   letter-spacing: .2em; text-transform: uppercase; white-space: nowrap;
-  color: rgba(236,226,210,.55);
+  color: rgba(255,244,226,.85);
 }
 #hint { bottom: 16px; opacity: 0; transition: opacity .5s; }
 #hint.show { opacity: 1; pointer-events: auto; }
 #hint span { cursor: pointer; transition: color .15s; }
 #hint span:hover { color: rgba(246,238,224,.95); }
-#hint i { font-style: normal; opacity: .55; margin-left: .6em; }
+#hint i { font-style: normal; opacity: .7; margin-left: .6em; }
 #hint b { font-weight: inherit; opacity: .4; margin: 0 1.1em; }
 #hint .embed-only { display: none; }
 .typist.embed #hint .embed-only { display: inline; }
@@ -445,13 +446,15 @@
 #sizer .val { font-size: 12px; font-variant-numeric: tabular-nums; }
 /* ---------- the ruler: a scale under the typing line with a margin stop at each end ---------- */
 #ruler {
-  --tick: rgba(236,226,210,.55); --offset: 51px;   /* in the gap between roller and keyboard */
+  --tick: rgba(255,240,216,.7); --offset: 51px;   /* in the gap between roller and keyboard */
   position: fixed; left: 0; right: 0; top: calc(var(--roller-top) + var(--offset)); height: 22px; z-index: 5;
-  color: rgba(236,226,210,.75); opacity: 0; pointer-events: none; transition: opacity .5s;
+  color: rgba(255,244,226,.92); opacity: 0; pointer-events: none; transition: opacity .5s;
   font: 500 9px/1 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif; user-select: none; -webkit-user-select: none;
 }
 .typist.machine-roller #ruler { --offset: 27px; }
-.typist.machine-paper #ruler { --offset: 13px; --tick: rgba(38,34,29,.4); color: rgba(38,34,29,.6); }
+.typist.machine-paper #ruler { --offset: 13px; }
+.typist:is(.machine-paper, .machine-roller) #ruler { --tick: rgba(38,34,29,.45); color: rgba(38,34,29,.65); }
+.typist.lamp-unlit:is(.machine-paper, .machine-roller) #ruler { --tick: rgba(236,226,210,.6); color: rgba(236,226,210,.8); }
 #ruler.show, #ruler.drag { opacity: 1; }
 #ruler::before {   /* how far the stops can go */
   content: ""; position: absolute; left: 50%; top: 0; width: var(--reach); height: 1px; translate: -50% 0; background: var(--tick); opacity: .45;
@@ -462,8 +465,6 @@
     repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px calc(var(--cw) * 10)) 0 0 / 100% 8px no-repeat,
     repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px var(--cw)) 0 0 / 100% 4px no-repeat;
 }
-/* Roller only: a dark plate, as the scale lies in the lamp's pool of light. */
-.typist.machine-roller #ruler .scale { height: 25px; background-color: rgba(24,20,16,.72); border-radius: 0 0 3px 3px; }
 #ruler .scale span { position: absolute; top: 12px; translate: -50% 0; }
 #ruler .stop {
   position: absolute; top: -9px; width: 28px; height: 32px; translate: -50% 0; cursor: ew-resize; touch-action: none;
@@ -541,7 +542,7 @@
 #suggest .detail { flex: 0 1 auto; min-width: 3em; max-width: 50%; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 12px; color: rgba(38,34,29,.5); }
 
 /* Sheet picker */
-#sheets { grid-template-rows: 1fr auto; }
+#sheets { grid-template-rows: 1fr auto; background: rgba(10,8,6,.72); }
 #sheetRow {
   display: flex; gap: 30px; align-items: center; align-self: center;
   max-width: 100cqw; overflow-x: auto; padding: 50px max(40px, calc(50cqw - 100px));

@@ -32,7 +32,7 @@ await ev((note) => {
   window.surface = TypistSurface.createSurface({
     mount: document.getElementById('pane'), shadow: true,
     host: {
-      markdown: null, embedded: true, settings: { motion: true },
+      markdown: null, embedded: true, settings: {},
       save: (md) => window.hostLog.saves.push(md),
       saveSettings: () => { window.hostLog.settings++; },
       exit: () => { window.hostLog.exits++; },

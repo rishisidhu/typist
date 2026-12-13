@@ -25,8 +25,9 @@ const ev = (fn, ...a) => p.evaluate(fn, ...a);
 const combo = async (mods, code) => { for (const m of mods) await p.keyboard.down(m); await p.keyboard.press(code); for (const m of [...mods].reverse()) await p.keyboard.up(m); };
 const text = () => ev(() => typist.text());
 const sel = () => ev(() => typist.selection());
-/** Start from a note with the given text, settings without motion so checks need no waiting. */
-async function fresh(note, settings = { motion: false, sound: false }) {
+/** Start from a note with the given text, with reduced motion so checks need no waiting. */
+async function fresh(note, settings = { sound: false }, still = true) {
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: still ? 'reduce' : 'no-preference' }]);
   await p.goto(`${BASE}/blank`, { waitUntil: 'load' });
   await ev((note, settings) => { localStorage.clear(); localStorage.setItem('typist.doc', note); localStorage.setItem('typist.settings.v4', JSON.stringify(settings)); }, note, settings);
   await p.goto(BASE + '/', { waitUntil: 'networkidle0' }); await wait(200);

@@ -49,6 +49,13 @@ their text; `---` is typed across the page. The note itself is never changed.
 coming up through a slot in the desk. The typing line is at eye level in all three, so the first
 line of a new page is in front of you rather than at the bottom of the screen.
 
+**Width** sets how many letters fit on a line, from 40 up to the full width of the window. The
+standard page is 62. At full width the page follows the window as you resize it. A page is always
+40 lines, so a wider page holds more and a note takes fewer pages; page breaks you put in yourself
+stay where they are.
+
+Animations follow your system's **Reduce motion** setting.
+
 ## Switching notes
 
 A tab showing Typist stays in Typist: open another note in it (from the file list, search, the
@@ -82,7 +89,7 @@ On the paragraph being typed, a click edits the link instead.
 ## Documents and pages
 
 A document is a single Markdown file. Pages are computed from the layout: a page holds 40 lines
-of 62 characters (A4 at 1.5 line spacing), and the next page feeds in automatically when it is full.
+of 62 characters (A4 at 1.5 line spacing; see **Width** above), and the next page feeds in automatically when it is full.
 Only page breaks inserted by the user are written to the file, using the snippet Obsidian's PDF
 export already honours:
 

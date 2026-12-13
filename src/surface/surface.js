@@ -21,7 +21,8 @@ export const DEFAULTS = {
   backspace: 'fluid', fixMs: 300, fluidHoldMs: 750, inkMemory: false,
   lamp: true, lampHead: true, lampShape: 'spot', warmth: 1.1, shade: .5, spread: 140,
   sound: true, volume: .45,
-  fontSize: 20, showCaret: false, motion: true, pasteMs: 1000, machine: 'full',
+  fontSize: 20, showCaret: false, pasteMs: 1000, machine: 'full',
+  columns: 62,   // characters per line; 0 is as many as the window holds
 };
 
 /**
@@ -60,14 +61,21 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   const toastEl = $('#toast');
 
   /* ---------------- settings ---------------- */
-  const reduceMotion = win.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const defaults = { ...DEFAULTS, motion: !reduceMotion };
-  const PRESETS = {
-    day:   { warmth: .8,  shade: .12, spread: 170 },
-    dusk:  { warmth: 1.1, shade: .5,  spread: 140 },
-    night: { warmth: 1.4, shade: .82, spread: 110 },
-  };
-  let S = { ...defaults, ...(host.settings || {}) };
+  // Animations follow the system's "Reduce motion" setting; there is no setting of our own.
+  const motionQuery = win.matchMedia('(prefers-reduced-motion: reduce)');
+  let motion = !motionQuery.matches;
+  on(motionQuery, 'change', () => { motion = !motionQuery.matches; });
+  const defaults = DEFAULTS;
+  /** The defaults with saved values over them. Settings that no longer exist are dropped. */
+  function readSettings(saved) {
+    const s = { ...defaults };
+    for (const k of Object.keys(defaults)) if (saved?.[k] !== undefined) s[k] = saved[k];
+    // The former Day and Night lights have no switch any more: back to the standard light.
+    const light = [s.warmth, s.shade, s.spread].join();
+    if (light === '0.8,0.12,170' || light === '1.4,0.82,110') for (const k of ['warmth', 'shade', 'spread']) s[k] = defaults[k];
+    return s;
+  }
+  let S = readSettings(host.settings);
   const saveSettings = () => host.saveSettings?.({ ...S });
 
   const SCHEMA = [
@@ -96,7 +104,6 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     ['fontSize', 'Type size', 14, 30, 1, 'px'],
     ['machine', 'Machine', [['full', 'Full'], ['roller', 'Roller only'], ['paper', 'Paper only']]],
     ['showCaret', 'Show text caret'],
-    ['motion', 'Animations'],
     ['pasteMs', 'Paste types out over', 0, 3000, 50, 'ms'],
   ];
 
@@ -128,13 +135,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     }
     const btns = doc.createElement('div'); btns.className = 'btns';
     const btn = (t, fn) => { const x = doc.createElement('button'); x.textContent = t; x.onclick = fn; btns.appendChild(x); };
-    btn('Day', () => preset('day')); btn('Dusk', () => preset('dusk')); btn('Night', () => preset('night'));
     btn('Clear ink memory', () => { memory.innerHTML = ''; focusInput(); });
     btn('Reset settings', () => { S = { ...defaults }; commit(); buildPanel(); });
     btn('New page', () => { panel.classList.remove('open'); focusInput(); newPage(); });
     panel.appendChild(btns);
   }
-  function preset(name) { Object.assign(S, PRESETS[name]); commit(); buildPanel(); }
   function commit() { saveSettings(); apply(); }
 
   let toastTimer = 0;
@@ -148,24 +153,35 @@ export function createSurface({ mount, shadow = false, host = {} }) {
      document sits at PAD + n * LH (the typing line is PAD below the top of the screen when the
      paper is rolled to the start) and column c at PADL + c * CW. */
   let LH = 32, CW = 12, PAD = 0, PADL = 0, TYPE_Y = 0, ROLLER_Y = 0, FS = 20;
-  const COLS_WITH_MARGINS = 74, CH_RATIO = .6;   // monospace advance width / font size
+  const MARGINS = 12, COLS_WITH_MARGINS = COLS + MARGINS, CH_RATIO = .6;   // monospace advance width / font size
   const FS_MIN = 14, FS_MAX = 30, FS_FLOOR = 8;
-  /** Largest type size at which the page still fits the window. */
+  const COLS_MIN = 40;
+  /** Width the page may take. The rest shows the ends of the roller and its lever. */
+  const pageRoom = () => (S.machine === 'paper' ? W() * .97 : Math.min(W() * .94, W() - 130));
+  /** Columns that fit the window at the chosen type size (a standard page always does: its type shrinks). */
+  const maxCols = () => Math.max(COLS, Math.floor(pageRoom() / (Math.min(S.fontSize, maxFs()) * CH_RATIO)) - MARGINS);
+  /** Columns on the page now: as many as asked for, or as the window holds. */
+  const pageCols = () => Math.min(S.columns || Infinity, maxCols());
+  /** Largest type size at which a standard page (or a narrower one, if chosen) still fits the window.
+      Wider pages give up columns before type size. */
   const maxFs = () => Math.min(FS_MAX,
-    Math.floor((W() * (S.machine === 'paper' ? .97 : .94)) / (COLS_WITH_MARGINS * CH_RATIO)));
+    Math.floor((W() * (S.machine === 'paper' ? .97 : .94)) / ((Math.min(S.columns || COLS, COLS) + MARGINS) * CH_RATIO)));
   function apply() {
     const root = el.style;
     root.setProperty('--cone', Math.min(1, S.warmth));
     root.setProperty('--hot', Math.max(0, Math.min(1, (S.warmth - .4) / 1.2)));
     root.setProperty('--shade', S.shade);
     root.setProperty('--spread', S.spread);
-    // The page is always 62 columns wide; the type size shrinks if the window is too narrow,
+    // A standard page is 62 columns wide; the type size shrinks if the window is too narrow,
     // below the smallest size the size bar offers if need be (a narrow split pane).
     FS = Math.max(FS_FLOOR, Math.min(S.fontSize, maxFs()));
     root.setProperty('--fs', FS + 'px');
     // The beam is sized for a page that fills about 60% of the window width. In a narrower
     // window (such as an Obsidian pane) it widens with the page so the edges stay lit.
-    const pageW = COLS_WITH_MARGINS * FS * CH_RATIO;
+    const cols = pageCols();
+    if (cols !== ms.cols) { ms.cols = cols; memory.innerHTML = ''; }   // the letters moved, so white-out marks no longer fit
+    root.setProperty('--cols', cols);
+    const pageW = (cols + MARGINS) * FS * CH_RATIO;
     root.setProperty('--bu', S.machine === 'paper' ? '1cqw' : Math.max(W() / 100, pageW / 60).toFixed(2) + 'px');
     LH = Math.round(FS * 1.6);
     root.setProperty('--lh', LH + 'px');
@@ -183,9 +199,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     cl.toggle('lamp-wide', S.lampShape === 'wide');
     cl.toggle('machine-roller', S.machine === 'roller');
     cl.toggle('machine-paper', S.machine === 'paper');
-    // Paper only: the sheet spans the whole screen and the 62-column text block is centred on it.
+    // Paper only: the sheet spans the whole screen and the text block is centred on it.
     if (S.machine === 'paper') {
-      PADL = Math.max(CW * 6, (page.clientWidth - COLS * CW) / 2);
+      PADL = Math.max(CW * 6, (page.clientWidth - ms.cols * CW) / 2);
       sheet.style.setProperty('--side', PADL + 'px');
     } else {
       PADL = CW * 6;
@@ -285,7 +301,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function rollTo(lineTopPx, dur) {
     const target = Math.max(0, lineTopPx - TYPE_Y);
     if (roll) win.cancelAnimationFrame(roll.raf);
-    if (!S.motion || dur <= 0 || Math.abs(target - scrollY) < 1) { roll = null; setScroll(target); return; }
+    if (!motion || dur <= 0 || Math.abs(target - scrollY) < 1) { roll = null; setScroll(target); return; }
     const from = scrollY, t0 = win.performance.now();
     roll = { raf: 0 };
     const step = (now) => {
@@ -336,7 +352,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     // While a page turn is running nothing else moves the paper; the turn settles on the final caret.
     let startedTurn = turning;
     if (p !== curPage && !turning) {
-      if (instant || !S.motion) { curPage = p; applyPage(); }
+      if (instant || !motion) { curPage = p; applyPage(); }
       else { turnPage(p > curPage ? 1 : -1); startedTurn = true; }
     }
     if (!holdGuide) moveGuide(caret.left, instant ? 0 : fast ? Math.min(55, S.glideMs) : S.glideMs);
@@ -469,7 +485,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
 
   function strike(c) {
-    if (!S.motion) return;
+    if (!motion) return;
     moveGuide(c.left, Math.min(40, S.glideMs));          // guide is already here in normal typing
     flick(c, S.strikeMs);
     const g = ghost(c.ch, c.left, c.top, 'stamp');      // darker copy of the glyph, faded out after impact
@@ -497,7 +513,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
 
   /** `linger` is false when text follows on the same line: it will slide into the gap at once. */
   function correction(chars, linger) {
-    if (!S.motion) return false;
+    if (!motion) return false;
     const segs = segments(chars);
     if (!segs.length) return false;
     if (S.backspace === 'vanish') { vanish(segs); return false; }
@@ -625,7 +641,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const st = d.style(r.para), live = r.para === d.live;
     // Off the typing paragraph a heading's # marks sit in the left margin, and a rule is typed across the page.
     if (!live && st.level && r.index === 0) node.dataset.margin = '#'.repeat(st.level); else delete node.dataset.margin;
-    if (!live && st.block === 'rule') { node.textContent = '-'.repeat(COLS); return; }
+    if (!live && st.block === 'rule') { node.textContent = '-'.repeat(d.cols); return; }
     if (!st.marks.length && (live || !st.hidden.length) && PLAIN_RE.test(t)) { node.textContent = t; return; }
     node.textContent = '';
     const ps = d.paraStart(r.para);
@@ -675,7 +691,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
         const a = Math.max(from, r.start), b = Math.min(to, r.end);
         if (b < a || (b === a && to <= r.end)) continue;
         const colA = a === r.start ? r.startCol : ms.posOf(a).col;
-        let colB = b === r.end ? Math.min(r.endCol, COLS) : ms.posOf(b).col;
+        let colB = b === r.end ? Math.min(r.endCol, ms.cols) : ms.posOf(b).col;
         if (to > r.end && r.last) colB += .6;   // the line break is selected too
         const d = doc.createElement('div'); d.className = cls;
         Object.assign(d.style, { left: PADL + colA * CW + 'px', top: PAD + line * LH + 'px', width: Math.max(2, (colB - colA) * CW) + 'px' });
@@ -782,25 +798,21 @@ export function createSurface({ mount, shadow = false, host = {} }) {
 
   /* ---------------- settings: one typed index card (⌘. or the right knob) ---------------- */
   const cardOv = $('#cardOv'), card = $('#card');
-  const nearestPreset = () => Object.entries(PRESETS).reduce((best, [k, p]) => {
-    const d = Math.abs(p.warmth - S.warmth) + Math.abs(p.shade - S.shade);
-    return d < best[1] ? [k, d] : best;
-  }, ['dusk', Infinity])[0];
   const OPTS = [
     { label: 'Eraser', get: () => S.backspace, choices: [['fluid', 'Correction fluid'], ['vanish', 'Vanishing ink']],
       set: (v) => { S.backspace = v; } },
-    { label: 'Lamp', get: () => S.lampShape, choices: [['spot', 'Focus'], ['wide', 'Even']],
-      set: (v) => { S.lampShape = v; } },
-    { label: 'Light', get: () => (S.lamp ? nearestPreset() : 'off'), choices: [['off', 'Off'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']],
-      set: (v) => { if (v === 'off') S.lamp = false; else { S.lamp = true; Object.assign(S, PRESETS[v]); } } },
+    { label: 'Lamp', get: () => (S.lamp ? S.lampShape : 'off'), choices: [['spot', 'Focus'], ['wide', 'Even'], ['off', 'Off']],
+      set: (v) => { S.lamp = v !== 'off'; if (S.lamp) S.lampShape = v; } },
     { label: 'Sound', get: () => (!S.sound ? 'off' : S.volume < .4 ? 'soft' : 'full'), choices: [['off', 'Off'], ['soft', 'Soft'], ['full', 'Full']],
       set: (v) => { S.sound = v !== 'off'; if (v === 'soft') S.volume = .28; if (v === 'full') S.volume = .6; } },
     { label: 'White-out', get: () => (S.inkMemory ? 'keep' : 'fade'), choices: [['fade', 'Fades'], ['keep', 'Stays faintly']],
       set: (v) => { S.inkMemory = v === 'keep'; } },
     { label: 'Machine', get: () => S.machine, choices: [['full', 'Full'], ['roller', 'Roller only'], ['paper', 'Paper only']],
       set: (v) => { S.machine = v; } },
-    { label: 'Motion', get: () => (S.motion ? 'on' : 'off'), choices: [['on', 'Full'], ['off', 'Still']],
-      set: (v) => { S.motion = v === 'on'; } },
+    // Characters per line. At the far end the page follows the window.
+    { label: 'Width', min: () => COLS_MIN, max: maxCols, step: 2, get: () => pageCols(),
+      text: () => `${pageCols()} letters a line` + (!S.columns ? ', full width' : ''),
+      set: (v) => { S.columns = v >= maxCols() && v > COLS ? 0 : v; } },
   ];
   let cardRow = 0;
   function renderCard() {
@@ -809,7 +821,16 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       const row = doc.createElement('div'); row.className = 'opt' + (r === cardRow ? ' sel' : '');
       const lbl = doc.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
       const ch = doc.createElement('span');
-      for (const [v, t] of o.choices) {
+      if (o.max) {
+        ch.className = 'range';
+        const bar = doc.createElement('input'), val = doc.createElement('span');
+        Object.assign(bar, { type: 'range', min: o.min(), max: o.max(), step: 1, value: o.get(), tabIndex: -1 });
+        bar.setAttribute('aria-label', o.label);
+        val.textContent = o.text();
+        bar.addEventListener('input', () => { cardRow = r; o.set(+bar.value); apply(); val.textContent = o.text(); });
+        bar.addEventListener('change', () => { commit(); renderCard(); cardOv.focus(); });   // saved on release
+        ch.append(bar, val);
+      } else for (const [v, t] of o.choices) {
         const c = doc.createElement('span'); c.className = 'choice' + (o.get() === v ? ' on' : ''); c.textContent = t;
         c.addEventListener('click', () => { cardRow = r; setOpt(o, v); });
         ch.appendChild(c);
@@ -828,8 +849,14 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (e.key === 'ArrowDown') { cardRow = (cardRow + 1) % OPTS.length; renderCard(); sfx.ratchet(); }
     else if (e.key === 'ArrowUp') { cardRow = (cardRow + OPTS.length - 1) % OPTS.length; renderCard(); sfx.ratchet(); }
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      const o = OPTS[cardRow], i = o.choices.findIndex(([v]) => v === o.get());
-      const n = Math.max(0, Math.min(o.choices.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)));
+      const o = OPTS[cardRow], dir = e.key === 'ArrowRight' ? 1 : -1;
+      if (o.max) {
+        const v = Math.max(o.min(), Math.min(o.max(), o.get() + dir * o.step));
+        if (v !== o.get() || (dir > 0 && S.columns)) { o.set(v); commit(); renderCard(); sfx.ratchet(); }
+        return;
+      }
+      const i = o.choices.findIndex(([v]) => v === o.get());
+      const n = Math.max(0, Math.min(o.choices.length - 1, i + dir));
       setOpt(o, o.choices[n][0]);
     }
   }
@@ -867,7 +894,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
    */
   function edit(from, to, text, kind = 'other', { whiteOut = true } = {}) {
     const before = { ...sel };
-    const gone = whiteOut && to > from && S.motion ? ms.boxes(from, to).map(px) : null;   // where the removed letters were
+    const gone = whiteOut && to > from && motion ? ms.boxes(from, to).map(px) : null;   // where the removed letters were
     const removed = ms.replace(from, to, text);
     const end = from + text.length;
     sel = { anchor: end, head: end };
@@ -1185,7 +1212,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /** Geometry of the holder: beside the machine if there is room, otherwise a card over the right margin. */
   function placeHolder() {
     const pageR = page.getBoundingClientRect(), box = el.getBoundingClientRect();
-    const pageW = S.machine === 'paper' ? COLS * CW + 12 * CW : pageR.width;
+    const pageW = S.machine === 'paper' ? (ms.cols + MARGINS) * CW : pageR.width;
     const free = (W() - pageW) / 2 - 36;
     // Beside the machine only if the type there can be at least 8px; otherwise a card over the page.
     const beside = S.machine !== 'paper' && free >= 8 * COLS_WITH_MARGINS * CH_RATIO;
@@ -1351,7 +1378,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!text) return;
     flushPaste();
     hist.seal();
-    if (!S.motion || S.pasteMs === 0) { insertText(text, 'paste'); hist.seal(); return; }
+    if (!motion || S.pasteMs === 0) { insertText(text, 'paste'); hist.seal(); return; }
     const per = Math.max(1, Math.ceil(text.length / Math.max(1, S.pasteMs / 16.7)));
     pasting = { text, i: 0, raf: 0, n: 0 };
     const step = () => {
@@ -1496,7 +1523,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   cord.addEventListener('click', () => {
     S.lampShape = S.lampShape === 'wide' ? 'spot' : 'wide';
     commit(); sfx.lamp();
-    if (S.motion) cord.animate([{ translate: '0 0' }, { translate: '0 7px' }, { translate: '0 0' }],
+    if (motion) cord.animate([{ translate: '0 0' }, { translate: '0 7px' }, { translate: '0 0' }],
       { duration: 280, easing: 'cubic-bezier(.3,.7,.4,1)' });
   });
   machine.addEventListener('mousedown', (e) => { e.preventDefault(); focusInput(); });  // keep focus in the editor
@@ -1506,9 +1533,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   lever.addEventListener('click', () => {                                     // lever: new page
     if (turning) return;
     sfx.ratchet();
-    if (S.motion) lever.animate([{ rotate: '24deg' }, { rotate: '52deg', offset: .45 }, { rotate: '24deg' }],
+    if (motion) lever.animate([{ rotate: '24deg' }, { rotate: '52deg', offset: .45 }, { rotate: '24deg' }],
       { duration: 460, easing: 'cubic-bezier(.3,.7,.4,1)' });
-    setTimeout(newPage, S.motion ? 220 : 0);
+    setTimeout(newPage, motion ? 220 : 0);
   });
 
   /* The shortcut row appears when the mouse moves and fades when typing resumes. */
@@ -1579,13 +1606,13 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /* ---------------- persistence & boot ---------------- */
   let saveTimer = 0;
   function saveText() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
-  if (hostLoaded) { const n = parseNote(host.markdown); ms = new Doc(n.text); noteMeta = n.meta; }
+  if (hostLoaded) { const n = parseNote(host.markdown); ms = new Doc(n.text, ms.cols); noteMeta = n.meta; }
 
   // Re-measure when the container changes size (window resize, Obsidian pane resize).
   let lastSize = '';
   const resizeObs = new win.ResizeObserver(() => {
     const size = W() + 'x' + H();
-    if (size !== lastSize && W() > 0) { lastSize = size; apply(); }
+    if (size !== lastSize && W() > 0) { lastSize = size; apply(); if (isOpen(cardOv)) renderCard(); }
   });
   resizeObs.observe(el);
   el.addEventListener('mousedown', (e) => {
@@ -1608,7 +1635,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   return {
     /** Show a note. Settings, when given, replace the current ones. */
     load(markdown, settings) {
-      if (settings) S = { ...defaults, ...settings };
+      if (settings) S = readSettings(settings);
       const n = parseNote(markdown || '');
       noteMeta = n.meta;
       const first = !hostLoaded;
@@ -1616,7 +1643,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (ms.length !== n.text.length || ms.text() !== n.text) {
         flushPaste();
         closeSuggest();
-        ms = new Doc(n.text); hist.clear(); memory.innerHTML = '';
+        ms = new Doc(n.text, ms.cols); hist.clear(); memory.innerHTML = '';
         sel = { anchor: n.text.length, head: n.text.length };
       } else if (first) sel = { anchor: n.text.length, head: n.text.length };
       syncInput();

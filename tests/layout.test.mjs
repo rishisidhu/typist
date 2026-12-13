@@ -132,3 +132,15 @@ test('backspaces merge, and the inverse restores the text', () => {
   assert.deepEqual(e.change, { from: 3, removed: 'cd', inserted: '' });
   assert.deepEqual(inverse(e.change), { from: 3, removed: '', inserted: 'cd' });
 });
+
+test('changing the width lays the note out again', () => {
+  const t = 'abcdefghi '.repeat(30) + '\n\nshort', d = new Doc(t), n = d.lineCount;
+  d.cols = 100;
+  assert.ok(d.lineCount < n);
+  assert.equal(d.text(), t);
+  assert.ok(d.line(0).endCol > COLS && d.line(0).endCol <= 100);
+  const fresh = new Doc(t, 100);
+  for (let o = 0; o <= t.length; o++) assert.deepEqual(d.posOf(o), fresh.posOf(o));
+  d.cols = COLS;
+  assert.equal(d.lineCount, n);
+});

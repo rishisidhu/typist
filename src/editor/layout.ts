@@ -99,7 +99,10 @@ export class Doc {
   private dirty = 0;
   private len = 0;
 
-  constructor(text = '') {
+  private columns: number;
+
+  constructor(text = '', columns = COLS) {
+    this.columns = columns;
     this.paras = text.split('\n');
     this.lay = this.paras.map(() => null);
     this.sty = this.paras.map(() => null);
@@ -111,8 +114,18 @@ export class Doc {
     const st = this.sty[i]!, live = i === this.livePara;
     this.lay[i] = layoutParagraph(this.paras[i], live
       ? { hang: st.liveHang }
-      : { hidden: st.hidden, indent: st.indent, hang: st.hang });
+      : { hidden: st.hidden, indent: st.indent, hang: st.hang }, this.columns);
     this.ids[i] = this.nextId++;
+  }
+
+  /** Characters per line. Changing it lays the whole note out again. */
+  get cols(): number { return this.columns; }
+  set cols(n: number) {
+    if (n === this.columns) return;
+    this.columns = n;
+    this.lay = this.paras.map(() => null);
+    this.dirty = 0;
+    this.sync();
   }
 
   /** Make paragraph `p` the one being typed. Returns true if anything was laid out again. */
@@ -239,7 +252,7 @@ export class Doc {
     offset = Math.max(0, Math.min(offset, this.len));
     const p = this.paraAt(offset), L = this.lay[p]!, o = offset - this.start[p];
     const li = this.lineIn(L, o);
-    return { line: this.first[p] + li, col: Math.min(this.colIn(L, li, o), COLS) };
+    return { line: this.first[p] + li, col: Math.min(this.colIn(L, li, o), this.columns) };
   }
 
   /** The visual line: its offsets [start, end) (end before any line break) and end column. */

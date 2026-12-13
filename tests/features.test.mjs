@@ -145,6 +145,31 @@ await p.keyboard.press('Escape'); await wait(300);
 // 12 settings card
 await combo(['Meta'], 'Period'); await wait(400);
 check('Settings card opens', await ev(() => document.querySelector('#cardOv').classList.contains('open')));
+{
+  const labels = await ev(() => [...document.querySelectorAll('#card .lbl')].map((n) => n.textContent).join());
+  check('The card has Lamp and Width, and no Light or Motion', labels === 'Eraser,Lamp,Sound,White-out,Machine,Width', labels);
+  const geo = () => ev(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), g = r('#page'), m = r('#machine .roller');
+    return { page: g.width, cols: +getComputedStyle(document.querySelector('.typist')).getPropertyValue('--cols'), fs: getComputedStyle(document.querySelector('.typist')).getPropertyValue('--fs'),
+      inside: g.left >= 0 && g.right <= innerWidth, covered: m.left <= g.left && m.right >= g.right, saved: JSON.parse(localStorage.getItem('typist.settings.v4') || '{}').columns, val: document.querySelector('#card .range span').textContent }; });
+  const g0 = await geo(), before = await text();
+  await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowRight'); await wait(100);
+  const g1 = await geo();
+  check('Right arrow widens the page by two letters', g0.cols === 62 && g1.cols === 64 && g1.page > g0.page && g1.saved === 64, JSON.stringify(g1));
+  const bar = await ev(() => { const r = document.querySelector('#card .range input').getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2]; });
+  await p.mouse.move(bar[0] + 30, bar[2]); await p.mouse.down(); await p.mouse.move(bar[1] + 5, bar[2], { steps: 5 }); await p.mouse.up(); await wait(150);
+  const g2 = await geo();
+  check('Dragging to the end fills the window, inside the roller', g2.saved === 0 && g2.cols > 64 && g2.inside && g2.covered && g2.fs === g0.fs && g2.val.endsWith('full width'), JSON.stringify(g2));
+  const vp = p.viewport();
+  await p.setViewport({ ...vp, width: vp.width + 300 }); await wait(250);
+  const g3 = await geo();
+  check('A full-width page follows the window', g3.cols > g2.cols && g3.val.startsWith(g3.cols + ' ') && g3.inside && g3.covered && g3.fs === g0.fs, JSON.stringify(g3));
+  await p.setViewport({ ...vp, width: 700 }); await wait(250);
+  const g4 = await geo();
+  check('In a narrow window it is never below a standard page', g4.cols === 62 && g4.inside, JSON.stringify(g4));
+  await p.setViewport(vp); await wait(250);
+  check('Changing the width leaves the text alone', (await text()) === before);
+  await ev(() => { const r = document.querySelector('#card .range input'); r.value = 62; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); }); await wait(100);
+}
 await p.keyboard.press('Escape'); await wait(300);
 
 // 13 shortcut bar

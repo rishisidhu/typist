@@ -7,6 +7,8 @@ the current line is always the one being typed, and every keystroke is struck on
 
 Typist is a plugin for Obsidian on the desktop. It edits your ordinary Markdown notes.
 
+[![Watch the 38-second video: Typist, a typewriter for your notes](docs/images/video.jpg)](https://youtu.be/5ovbocVENJM)
+
 ![A teak typewriter under a lamp, with the first lines of a chapter on the paper](docs/images/typewriter.jpg)
 
 ## Installing

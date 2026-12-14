@@ -298,6 +298,22 @@ for (const m of ['roller', 'paper', 'full']) {
   check('Switching the machine changes no other setting, size, margin or position', !seen.length, seen.join(' ; ').slice(0, 900));
   await p.setViewport(vp);
 }
+{
+  // Roller only: lines after the typing line show below the roller, so the paper must reach under them.
+  const load = (text, machine) => ev((t, machine) => typist.load(t, { ...JSON.parse(localStorage.getItem('typist.settings.v4')), machine }), text, machine);
+  const before = await ev(() => typist.getMarkdown());
+  await load('one\ntwo\nthree\nfour\nfive\nsix', 'roller');
+  const at = async (offset) => {
+    await ev((o) => { const n = typist.text().length; typist.select(o < 0 ? n : o, o < 0 ? n : o); }, offset); await wait(700);
+    return ev(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), sheet = r('#sheet'), shade = r('#below'), roller = r('#machine .roller');
+      const last = [...document.querySelectorAll('#lines .line')].filter((n) => n.textContent === 'six')[0].getBoundingClientRect();
+      return { sheet: sheet.bottom, last: last.bottom, roller: roller.bottom, shadeTop: shade.top, shade: shade.height ? shade.bottom : 0 }; });
+  };
+  const top = await at(0), end = await at(-1);
+  check('Roller only: paper lies under the lines below the roller, in shade', top.last > top.roller && top.sheet > top.last && top.shadeTop <= top.roller && Math.abs(top.shade - top.sheet) < 1, JSON.stringify(top));
+  check('Roller only: at the last line the paper ends behind the roller', end.sheet <= end.roller && !end.shade, JSON.stringify(end));
+  await load(before, 'full');
+}
 check('The room and lamp are the same in every mode', lights.size === 1, [...lights].join(' | '));
 check('The typing line is at eye level, at the same height in every mode', lineY.full > .4 && lineY.full < .65
   && Math.abs(lineY.roller - lineY.full) < .002 && Math.abs(lineY.paper - lineY.full) < .002, JSON.stringify(lineY));

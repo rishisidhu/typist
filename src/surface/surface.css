@@ -246,6 +246,16 @@
 .typist.machine-roller #machine .knob { top: -3px; width: 26px; height: 26px; border-radius: 7px; }
 .typist.machine-roller #machine .knob.l { left: 2px; } .typist.machine-roller #machine .knob.r { right: 2px; }
 .typist.machine-roller #machine .lever { right: 13px; top: -40px; }
+/* Roller only: the lines after the typing line hang below the roller on their paper, out of the light. */
+#below, #dim { display: none; position: absolute; left: 0; right: 0; top: var(--roller-top); pointer-events: none; }
+.typist.machine-roller :is(#below, #dim) { display: block; }
+#below {
+  background: linear-gradient(rgba(64,50,34,.34), rgba(64,50,34,0) 46px), rgba(188,172,144,.6);
+}
+#dim {
+  bottom: 0; z-index: 1; transition: opacity .25s;
+  background: linear-gradient(rgba(84,66,44,0), rgba(84,66,44,.2) 120px);
+}
 /* Paper only: no machine; the paper, the typebar and the guide come up through a slot in a pale desk. */
 #slot { display: none; }
 .typist.machine-paper #slot {

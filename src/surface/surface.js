@@ -55,7 +55,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   const input = $('#input'), textLayer = $('#text'), textIn = $('#textIn'), linesEl = $('#lines');
   const selLayer = $('#selLayer'), caretEl = $('#caret');
   const page = $('#page'), content = $('#content'), memory = $('#memory');
-  const sheetLayer = $('#sheetLayer'), sheet = $('#sheet'), fx = $('#fx'), memClip = $('#memClip');
+  const sheetLayer = $('#sheetLayer'), sheet = $('#sheet'), below = $('#below'), dim = $('#dim'), fx = $('#fx'), memClip = $('#memClip');
   const paperClipLayers = [textLayer, fx, memClip];
   const focusInput = () => input.focus({ preventScroll: true });
   let ms = new Doc(), sel = { anchor: 0, head: 0 };
@@ -338,10 +338,21 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       const bottom = last ? -60 : layer.offsetHeight - (PAD + end * LH - y);
       layer.style.clipPath = `inset(${top}px -60px ${bottom}px -60px)`;
     }
-    // The sheet ends where it wraps behind the roller (paper-only mode has no roller).
+    fitSheet();
+  }
+  /** Cut the sheet where it wraps behind the roller (paper-only mode has no roller). */
+  function fitSheet() {
+    const [start, end] = pages[curPage] || [0, 1];
     const sheetTop = PAD + (start - 2.2) * LH, full = (PAGE_LINES + 4.4) * LH;
-    const behindRoller = ROLLER_Y + 10 + y - sheetTop;
-    sheet.style.height = (S.machine === 'paper' ? full + 4000 + H() : Math.max(0, Math.min(full, behindRoller))) + 'px';
+    const behindRoller = ROLLER_Y + 10 + scrollY - sheetTop;
+    // Nothing hides the area below a slim roller, so there the paper reaches down under the lines that
+    // follow the typing line, with a margin that opens as they come out. Both lie in the shade.
+    const after = S.machine === 'roller' ? Math.max(0, PAD + end * LH - scrollY - (TYPE_Y + LH)) : 0;
+    const hang = after ? after + Math.min(after, LH * 1.5) : 0;
+    const height = Math.max(0, Math.min(full, Math.max(behindRoller, TYPE_Y + LH + hang + scrollY - sheetTop)));
+    sheet.style.height = (S.machine === 'paper' ? full + 4000 + H() : height) + 'px';
+    below.style.height = (after ? Math.max(0, sheetTop + height - scrollY - ROLLER_Y) : 0) + 'px';
+    dim.style.opacity = String(Math.min(1, after / (LH * 3)));
   }
 
   /* ---------------- type guide + caret ---------------- */
@@ -628,6 +639,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function paginate() {
     pages = ms.pages();
     curPage = Math.min(curPage, pages.length - 1);
+    fitSheet();
   }
   /** Place the sheet under the current page, number it and draw its lines. */
   function applyPage() {
@@ -723,7 +735,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
 
   /** The finished page lifts away and the next one rises from the roller; going back reverses it.
       Only the paper and text layers move; the lamp light stays where it is. */
-  const paperLayers = () => [sheetLayer, memClip, textLayer, fx];
+  const paperLayers = () => [sheetLayer, memClip, textLayer, fx, below];
   async function turnPage(dir) {
     turning = true;
     sfx.feed();

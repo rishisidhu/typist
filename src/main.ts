@@ -92,7 +92,7 @@ export default class TypistPlugin extends Plugin {
     });
 
     this.addCommand({
-      id: 'open-in-typist',
+      id: 'open-current-note',
       name: 'Open current note',
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();

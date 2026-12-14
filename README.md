@@ -98,7 +98,7 @@ Click a link that is shown in typed form and the note appears on the copy holder
 machine; you keep typing. Scroll over the holder (or hold the pointer there and use the arrow
 keys) to turn its pages. **Type on this** puts that note in the machine; **Cmd+[** brings back
 the one before, at the same place. A link to a note that does not exist shows a card with
-**Create note**. Option-click opens the note in an ordinary tab. Esc puts the holder down.
+**Create note**. Option-click opens the note in a new tab, in Obsidian's editor. Esc puts the holder down.
 On the paragraph being typed, a click edits the link instead.
 
 ![A linked note on the copy holder beside the typewriter](docs/images/copy-holder.jpg)

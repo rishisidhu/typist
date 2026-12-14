@@ -80,7 +80,7 @@ export class TypistView extends TextFileView {
         linkSuggester: () => this.linkSuggester(),
         createNote: (target) => this.createNote(target),
         typeOn: (target) => { void this.typeOn(target); },
-        openInTab: (target) => { void this.app.workspace.openLinkText(target, this.file?.path ?? '', 'split'); },
+        openInTab: (target) => { void this.app.workspace.openLinkText(target, this.file?.path ?? '', 'tab'); },
         openExternal: (url) => { window.open(url, '_blank'); },
       },
     });

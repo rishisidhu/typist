@@ -32,11 +32,14 @@ export const DEFAULTS = {
 export function createSurface({ mount, shadow = false, host = {} }) {
   const doc = mount.ownerDocument, win = doc.defaultView;
   const rootNode = shadow ? mount.attachShadow({ mode: 'open' }) : mount;
-  const styleEl = doc.createElement('style'); styleEl.textContent = css;
+  // Obsidian's styles.css does not reach into a shadow root, so the surface adopts its own sheet.
+  const styled = shadow ? rootNode : doc, styles = new win.CSSStyleSheet();
+  styles.replaceSync(css);
+  styled.adoptedStyleSheets = [...styled.adoptedStyleSheets, styles];
   const el = doc.createElement('div'); el.className = 'typist';
   // Static markup bundled with the plugin; note text is only ever set as text.
   el.append(...new win.DOMParser().parseFromString(markup, 'text/html').body.childNodes);
-  rootNode.append(styleEl, el);
+  rootNode.append(el);
   const $ = (s) => el.querySelector(s);
   const activeEl = () => (shadow ? rootNode.activeElement : doc.activeElement);
   const W = () => el.clientWidth, H = () => el.clientHeight;
@@ -1779,7 +1782,8 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (roll) win.cancelAnimationFrame(roll.raf);
       if (pasting) win.cancelAnimationFrame(pasting.raf);
       if (ac) ac.close();
-      styleEl.remove(); el.remove();
+      styled.adoptedStyleSheets = styled.adoptedStyleSheets.filter((x) => x !== styles);
+      el.remove();
     },
   };
 }

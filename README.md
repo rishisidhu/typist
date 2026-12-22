@@ -30,6 +30,7 @@ current note**, or choose **Open in Typist** from a file's menu. Esc returns to 
 | ⌘ . | Settings |
 | ⌘ ⇧ E | Switch eraser (correction fluid / vanishing ink) |
 | ⌘ ⇧ F | Fullscreen |
+| ⌘ ⇧ ↩ | Focus mode |
 | Esc | Back to the Markdown editor (Obsidian) |
 | ⌥ ⌘ . | Fine-tuning panel |
 
@@ -70,6 +71,19 @@ and **Move margins in** do the same from the keyboard.
 The + and − at the left edge change the size of the letters, and nothing else.
 
 Animations follow your system's **Reduce motion** setting.
+
+## Focus mode
+
+**⌘ ⇧ ↩**, **Focus** in the shortcut bar, or the command **Toggle focus mode** leaves only the
+paper, in fullscreen. The machine, lamp, typebar, ruler and buttons are gone, and moving the mouse
+brings none of them back. The page lies still on the desk, evenly lit, and the caret moves across
+it from where your text ends. A page that fits the screen is shown whole; a taller one slides up
+by a third of the screen when the caret nears the bottom. The type, its size and the sounds stay
+the same. Backspace uses vanishing ink, since there is no typebar to apply correction fluid.
+The shortcuts keep working: ⌘O for pages, ⌘. for settings, ⌥⌘N for a new page.
+
+Esc, or leaving fullscreen, ends focus mode and keeps you in Typist; the next Esc returns to the
+editor. Focus mode changes no setting, so the machine, eraser and lamp are as you left them.
 
 ## Switching notes
 
@@ -139,7 +153,7 @@ into phrases, and a paste is one step. Tabs advance to the next stop of four col
 ## Commands
 
 Every Typist action is also an Obsidian command (Show pages, Show settings, New page, Switch
-eraser, Back to editor) with no default hotkey, so hotkeys can be assigned in Obsidian's settings.
+eraser, Toggle focus mode, Back to editor) with no default hotkey, so hotkeys can be assigned in Obsidian's settings.
 
 ## Privacy
 

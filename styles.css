@@ -9,7 +9,7 @@
   height: 100%;
 }
 
-/* The status bar would cover the roller and lever: hide it while a Typist tab is the active one. */
-body:has(.workspace-leaf.mod-active > .workspace-leaf-content[data-type="typist"]) .status-bar {
+/* The status bar would cover the roller and lever. main.ts sets the class while Typist is active. */
+body.typist-active .status-bar {
   display: none;
 }

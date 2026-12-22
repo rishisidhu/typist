@@ -142,6 +142,21 @@ export default class TypistPlugin extends Plugin {
         .setIcon(ICON)
         .onClick(() => { void this.openFile(file); }));
     }));
+
+    // Obsidian's status bar floats over the bottom of the view, so hide it while Typist is the active
+    // tab. The class goes on the body of the window that shows that tab, and comes off it again when
+    // another tab becomes active or the plugin unloads.
+    let marked: Document | null = null;
+    const syncStatusBar = () => {
+      const doc = this.app.workspace.getActiveViewOfType(TypistView)?.containerEl.doc ?? null;
+      if (marked && marked !== doc) marked.body.removeClass('typist-active');
+      doc?.body.addClass('typist-active');
+      marked = doc;
+    };
+    this.registerEvent(this.app.workspace.on('active-leaf-change', syncStatusBar));
+    this.registerEvent(this.app.workspace.on('layout-change', syncStatusBar));
+    this.app.workspace.onLayoutReady(syncStatusBar);
+    this.register(() => { marked?.body.removeClass('typist-active'); marked = null; });
   }
 
   /** Save settings changed in `source` and pass them to every other open Typist tab. */

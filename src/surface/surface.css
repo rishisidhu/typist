@@ -23,10 +23,12 @@
 /* The surface fills its container. Containment makes the container the reference for
    fixed-position layers, and container units (cqw, cqh) size everything to it. */
 .typist {
-  /* Every inherited text property is set, so none comes from the host's theme. */
+  /* Nothing is inherited from the host's theme: everything starts from its initial value, and the
+     text properties that matter are then set. */
+  all: initial;
   direction: ltr; color: #000; cursor: auto; visibility: visible; font: 400 16px/normal serif; font-kerning: auto;
   font-feature-settings: normal; font-variation-settings: normal; letter-spacing: normal; word-spacing: normal;
-  text-align: start; text-indent: 0; text-transform: none; text-shadow: none; text-rendering: auto; white-space: normal;
+  text-align: start; text-transform: none; text-shadow: none; text-rendering: auto; white-space: normal;
   word-break: normal; overflow-wrap: normal; hyphens: manual; tab-size: 8; list-style: none; -webkit-font-smoothing: auto;
   display: block; position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--room);
   contain: strict; container-type: size;
@@ -87,13 +89,18 @@
 #textIn { position: absolute; left: 0; top: 0; width: 100%; will-change: transform; }
 #text .line { position: absolute; white-space: pre; height: var(--lh); line-height: var(--lh); }
 #text .cell { display: inline-block; text-align: center; overflow: visible; }
-/* Markdown in typed form: underlining and striking twice, as a typist would. */
-.typist .md-em, .typist .md-link, .typist .md-h1, .typist .md-h2 {
-  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em;
+/* Markdown in typed form: underlining and striking twice, as a typist would. The rules are hairlines
+   drawn as backgrounds (1px, which text-decoration can only do with a newer property): the underline
+   .2em below the baseline, the strike through the middle of the lower-case letters. */
+.typist {
+  --rule-under: linear-gradient(currentColor, currentColor) 0 1.033em / 100% 1px no-repeat;
+  --rule-strike: linear-gradient(currentColor, currentColor) 0 .55em / 100% 1px no-repeat;
 }
+.typist :is(.md-em, .md-link, .md-h1, .md-h2) { background: var(--rule-under); }
 .typist .md-h1 { text-transform: uppercase; }
 .typist .md-strong { color: var(--ink-strong); text-shadow: .55px 0 0 currentColor, 0 0 .5px rgba(38,34,29,.65); }
-.typist .md-strike { text-decoration: line-through; text-decoration-thickness: 1px; }
+.typist .md-strike { background: var(--rule-strike); }
+.typist :is(.md-em, .md-link, .md-h1, .md-h2).md-strike { background: var(--rule-under), var(--rule-strike); }
 /* A heading's # marks, faint in the left margin. */
 #text .line[data-margin]::before {
   content: attr(data-margin); position: absolute; right: 100%; margin-right: 1.5ch;
@@ -340,18 +347,19 @@
 
 /* ---------- lamp ---------- */
 #shade {
+  /* Darkness everywhere except under the lamp and in the pool of light on the typing line. The layer
+     multiplies the room by 1 - shade * (outside the cone) * (outside the pool): white, with the cone's
+     darkness painted on it (::before) and the pool lit back through that (::after). */
   position: fixed; inset: 0; pointer-events: none; z-index: 4;
-  background: rgba(14,9,4,var(--shade));
-  /* Darkness everywhere except under the lamp and in the pool of light on the typing line. */
-  -webkit-mask-image:
-    radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100cqh at 50% -4cqh, transparent 22%, #000 100%),
-    radial-gradient(calc(var(--spread) * var(--pool-rx) * var(--bu)) var(--pool-ry) at 50% var(--pool-y), transparent 30%, #000 100%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100cqh at 50% -4cqh, transparent 22%, #000 100%),
-    radial-gradient(calc(var(--spread) * var(--pool-rx) * var(--bu)) var(--pool-ry) at 50% var(--pool-y), transparent 30%, #000 100%);
-  mask-composite: intersect;
-  transition: background .4s;
+  isolation: isolate; mix-blend-mode: multiply; background: #fff;
+  --dark: calc(255 - var(--shade) * 241), calc(255 - var(--shade) * 246), calc(255 - var(--shade) * 251);
+}
+#shade::before, #shade::after { content: ""; position: absolute; inset: 0; }
+#shade::before {
+  background: radial-gradient(calc(var(--spread) * .34 * var(--bu)) 100cqh at 50% -4cqh, rgba(var(--dark), 0) 22%, rgb(var(--dark)) 100%);
+}
+#shade::after {
+  background: radial-gradient(calc(var(--spread) * var(--pool-rx) * var(--bu)) var(--pool-ry) at 50% var(--pool-y), #fff 30%, rgba(255, 255, 255, 0) 100%);
 }
 /* The pool of light on the typing line, reaching up the page so no dark band lies between it and the
    lamp's cone. The lamp lights every machine setting the same way. */
@@ -364,7 +372,7 @@
   background: radial-gradient(160cqw 190cqh at 50% 0, rgba(14,9,4,0) 52%, rgba(14,9,4,calc(var(--shade) * .7)) 100%);
   transition: opacity .5s;
 }
-#shade { transition: background .4s, opacity .5s; }
+#shade { transition: opacity .5s; }
 .typist.lamp-wide #shade { opacity: 0; }
 .typist.lamp-wide #shadeWide { opacity: 1; }
 /* Even light: a single broad wash that fades to nothing before the element's edges. */
@@ -535,7 +543,7 @@
 #card .opt.sel::before { content: "›"; position: absolute; left: -18px; color: var(--ink); }
 #card .choice { cursor: pointer; color: rgba(38,34,29,.3); margin-right: 1.15em; transition: color .15s; white-space: nowrap; }
 #card .choice:hover { color: rgba(38,34,29,.7); }
-#card .choice.on { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+#card .choice.on { color: var(--ink); background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat; }
 #card .foot { margin-top: 22px; color: rgba(38,34,29,.38); }
 
 /* ---------- notes to link, on a slip under the typing line ---------- */

@@ -23,9 +23,9 @@
 /* The surface fills its container. Containment makes the container the reference for
    fixed-position layers, and container units (cqw, cqh) size everything to it. */
 .typist {
-  /* Nothing is inherited from the host's theme: everything starts from its initial value, and the
-     text properties that matter are then set. */
-  all: initial;
+  /* The inherited text properties that matter are set, so they don't come from the host's theme.
+     (Text indent is left alone: Obsidian's review flags every use of it, and themes only indent
+     paragraphs inside notes, which never contain the surface.) */
   direction: ltr; color: #000; cursor: auto; visibility: visible; font: 400 16px/normal serif; font-kerning: auto;
   font-feature-settings: normal; font-variation-settings: normal; letter-spacing: normal; word-spacing: normal;
   text-align: start; text-transform: none; text-shadow: none; text-rendering: auto; white-space: normal;

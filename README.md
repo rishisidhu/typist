@@ -190,7 +190,7 @@ Pushing a tag that matches the version in `manifest.json` builds the plugin and 
 | `src/editor/` | The text model: line breaking and pages (`layout.ts`), Markdown in typed form (`markdown.ts`), the link being typed (`links.ts`), character widths (`text.ts`), undo (`history.ts`) |
 | `src/document.ts` | Markdown in and out: page breaks, frontmatter, line endings |
 | `src/main.ts`, `src/view.ts` | The Obsidian plugin and its view |
-| `src/web.js` | The standalone page, which stores the note in the browser |
+| `web/standalone.js` | The standalone page, which stores the note in the browser (not part of the plugin) |
 
 ## Tests
 

@@ -1,9 +1,9 @@
 /*
  * Standalone page: the surface fills the window and keeps the note and settings in the
- * browser's local storage.
+ * browser's local storage. It runs in a browser, never in Obsidian, so it is kept out of src/.
  */
-import { createSurface } from './surface/surface.js';
-import { BREAK_MD } from './document.ts';
+import { createSurface } from '../src/surface/surface.js';
+import { BREAK_MD } from '../src/document.ts';
 
 // Storage can be unavailable (private windows, blocked site data); the page keeps working without it.
 const store = {

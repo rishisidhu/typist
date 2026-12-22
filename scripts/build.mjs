@@ -1,4 +1,4 @@
-// Builds every output from src/:
+// Builds every output from src/ (and the standalone page from web/):
 //   dist/obsidian/typist/   the Obsidian plugin (main.js, manifest.json, styles.css)
 //   dist/web/index.html     standalone page, open directly in a browser
 //   dist/web/typist.html    the same page without the document wrapper, for hosts that add their own
@@ -34,9 +34,9 @@ for (const f of ['manifest.json', 'styles.css']) {
 
 // Standalone page.
 const bundle = async (entry, extra = {}) => (await esbuild.build({
-  ...common, entryPoints: [path.join(root, 'src', entry)], format: 'iife', write: false, ...extra,
+  ...common, entryPoints: [path.join(root, entry)], format: 'iife', write: false, ...extra,
 })).outputFiles[0].text;
-const app = (await bundle('web.js')).replace(/<\/script/gi, '<\\/script');
+const app = (await bundle('web/standalone.js')).replace(/<\/script/gi, '<\\/script');
 const head = `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Typist</title>`;
@@ -46,6 +46,6 @@ fs.mkdirSync(out('web'), { recursive: true });
 fs.writeFileSync(out('web', 'index.html'),
   `<!doctype html>\n<html lang="en">\n<head>\n${head}\n${pageStyle}\n</head>\n<body>\n${body}\n</body>\n</html>\n`);
 fs.writeFileSync(out('web', 'typist.html'), `<title>Typist</title>\n${pageStyle}\n${body}\n`);
-fs.writeFileSync(out('web', 'surface.js'), await bundle('surface/surface.js', { globalName: 'TypistSurface' }));
+fs.writeFileSync(out('web', 'surface.js'), await bundle('src/surface/surface.js', { globalName: 'TypistSurface' }));
 
 console.log('Built dist/obsidian/typist/ and dist/web/');

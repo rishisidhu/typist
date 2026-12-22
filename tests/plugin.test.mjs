@@ -22,7 +22,7 @@ const STUB = `
   export class Plugin {
     constructor(app) { this.app = app; this.cleanups = []; }
     async loadData() { return null; } async saveData(d) { this.saved = d; } registerView(t, f) { this.app.views[t] = f; } register(f) { this.cleanups.push(f); }
-    addRibbonIcon() {} addCommand() {} registerEvent() {}
+    addRibbonIcon() {} addCommand() {} registerEvent() {} onunload() {}
     unload() { this.onunload(); this.cleanups.forEach((f) => f()); }
   }
   export class Scope { register() {} }

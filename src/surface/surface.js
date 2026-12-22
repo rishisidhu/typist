@@ -102,7 +102,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     ['sec', 'Lamp'],
     ['lamp', 'Lighting'],
     ['lampHead', 'Show lamp fixture'],
-    ['lampShape', 'Lamp', [['spot', 'Focus (pool on the typing line)'], ['wide', 'Even (tube light)']]],
+    ['lampShape', 'Lamp', [['spot', 'Spot (pool on the typing line)'], ['wide', 'Even (tube light)']]],
     ['warmth', 'Light intensity', 0, 1.6, .01, ''],
     ['shade', 'Room darkness', 0, .92, .01, ''],
     ['spread', 'Cone width', 60, 240, 1, 'vw'],
@@ -863,7 +863,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   const OPTS = [
     { label: 'Eraser', get: () => S.backspace, choices: [['fluid', 'Correction fluid'], ['vanish', 'Vanishing ink']],
       set: (v) => { S.backspace = v; } },
-    { label: 'Lamp', get: () => (S.lamp ? S.lampShape : 'off'), choices: [['spot', 'Focus'], ['wide', 'Even'], ['off', 'Off']],
+    { label: 'Lamp', get: () => (S.lamp ? S.lampShape : 'off'), choices: [['spot', 'Spot'], ['wide', 'Even'], ['off', 'Off']],
       set: (v) => { S.lamp = v !== 'off'; if (S.lamp) S.lampShape = v; } },
     { label: 'Sound', get: () => (!S.sound ? 'off' : S.volume < .4 ? 'soft' : 'full'), choices: [['off', 'Off'], ['soft', 'Soft'], ['full', 'Full']],
       set: (v) => { S.sound = v !== 'off'; if (v === 'soft') S.volume = .28; if (v === 'full') S.volume = .6; } },

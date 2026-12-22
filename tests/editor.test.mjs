@@ -55,7 +55,7 @@ async function fresh(note, settings = { sound: false }, still = true) {
   check('A screen reader finds one text field with the text', flat.filter((n) => n.role === 'textbox').length === 1 && flat.find((n) => n.role === 'textbox').name === 'Typist page' && flat.find((n) => n.role === 'textbox').value.includes('É *world*'), JSON.stringify(flat).slice(0, 300));
   await combo(['Meta'], 'Period'); await wait(60);
   const a1 = await said(); await p.keyboard.press('ArrowDown'); const a2 = await said(); await p.keyboard.press('ArrowRight'); const a3 = await said();
-  check('Settings are announced', a1 === 'Eraser: Correction fluid' && a2 === 'Lamp: Focus' && a3 === 'Lamp: Even', [a1, a2, a3].join(' | '));
+  check('Settings are announced', a1 === 'Eraser: Correction fluid' && a2 === 'Lamp: Spot' && a3 === 'Lamp: Even', [a1, a2, a3].join(' | '));
   await p.keyboard.press('ArrowLeft'); await p.keyboard.press('Escape');
 }
 

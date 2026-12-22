@@ -317,6 +317,98 @@ for (const m of ['roller', 'paper', 'full']) {
 check('The room and lamp are the same in every mode', lights.size === 1, [...lights].join(' | '));
 check('The typing line is at eye level, at the same height in every mode', lineY.full > .4 && lineY.full < .65
   && Math.abs(lineY.roller - lineY.full) < .002 && Math.abs(lineY.paper - lineY.full) < .002, JSON.stringify(lineY));
+{
+  // Focus mode: only the paper; nothing saved, and everything as it was afterwards, in every machine setting.
+  const focusKey = () => combo(['Meta', 'Shift'], 'Enter');
+  const saved = await ev(() => typist.getMarkdown());
+  const base = await ev(() => JSON.parse(localStorage.getItem('typist.settings.v4')));
+  const shown = (s) => ev((s) => { const n = document.querySelector(s); return !!n && getComputedStyle(n).display !== 'none'; }, s);
+  const state = () => ev(() => {
+    const el = document.querySelector('.typist'), v = (n) => getComputedStyle(el).getPropertyValue(n);
+    const line = [...document.querySelectorAll('#lines .line')].find((n) => n.textContent.trim());
+    return JSON.stringify([el.className, typist.settings(), localStorage.getItem('typist.settings.v4'), typist.text(), typist.selection(),
+      ['--cols', '--paper-cols', '--fs', '--cw', '--roller-top'].map(v), Math.round(line?.getBoundingClientRect().left ?? 0),
+      document.querySelector('#textIn').style.transform, document.querySelector('#input').style.transform]);
+  });
+  const sheetTop = () => ev(() => Math.round(document.querySelector('#sheet').getBoundingClientRect().top));
+  const caretY = () => ev(() => Math.round(document.querySelector('#input').getBoundingClientRect().top));
+  const issues = [];
+  for (const machine of ['full', 'roller', 'paper']) {
+    await ev((s) => localStorage.setItem('typist.settings.v4', JSON.stringify(s)), { ...base, machine, backspace: 'fluid', sound: true });
+    await p.reload({ waitUntil: 'networkidle0' }); await wait(300);
+    await ev(() => { typist.focus(); typist.select(0, typist.text().length); typist.insert('Focus test\nsecond line'); });
+    await wait(600);
+    const before = await state();
+    await focusKey(); await wait(500);
+    const on = await ev(() => typist.focused() && document.querySelector('.typist').classList.contains('focus-mode'));
+    const visible = [];
+    for (const s of ['#machine', '#slot', '#tguide', '#armLayer', '#lamp', '#cord', '#shade', '#ruler', '#sizer', '#hint']) if (await shown(s)) visible.push(s);
+    if (!on || visible.length) issues.push(`${machine}: on ${on}, still shown ${visible}`);
+    // typing: a sound but no typebar or stamp
+    const bursts = await ev(() => window.__bursts);
+    await p.keyboard.down('KeyX'); await wait(30);
+    const strikeSeen = await ev(() => document.querySelector('#typebar').getAnimations().length + document.querySelectorAll('.ghost.stamp').length);
+    await p.keyboard.up('KeyX'); await wait(150);
+    if (strikeSeen || (await ev(() => window.__bursts)) <= bursts) issues.push(`${machine}: strike ${strikeSeen}, sound ${bursts}`);
+    // the page stays put and the caret goes down it
+    const s0 = await sheetTop(), c0 = await caretY();
+    await p.keyboard.press('Enter'); await p.keyboard.type('third', { delay: 5 }); await wait(500);
+    const s1 = await sheetTop(), c1 = await caretY();
+    if (s1 !== s0 || c1 <= c0) issues.push(`${machine}: sheet ${s0}->${s1}, caret ${c0}->${c1}`);
+    // Backspace is vanishing ink though the setting says correction fluid; switching the eraser changes nothing
+    await p.keyboard.press('Backspace'); await wait(120);
+    if (!(await ev(() => document.querySelectorAll('.spark').length))) issues.push(`${machine}: no vanishing ink`);
+    await combo(['Meta', 'Shift'], 'KeyE'); await wait(100);
+    // the mouse brings nothing back
+    await p.mouse.move(300, 300); await p.mouse.move(340, 330); await wait(200);
+    if (await shown('#hint') || await shown('#sizer')) issues.push(`${machine}: hint shown on mouse move`);
+    const mid = await ev(() => localStorage.getItem('typist.settings.v4'));
+    await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace');
+    await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace'); await wait(1200);
+    await p.keyboard.press('Escape'); await wait(600);
+    const after = await state();
+    if (await ev(() => typist.focused())) issues.push(`${machine}: Esc did not leave`);
+    if (mid !== JSON.parse(before)[2]) issues.push(`${machine}: settings saved during focus mode`);
+    if (after !== before) issues.push(`${machine}: ${before} -> ${after}`);
+  }
+  check('Focus mode leaves only the paper, keeps the sound, and restores everything in every machine setting', !issues.length, issues.join(' ; ').slice(0, 1200));
+
+  // A page taller than the screen slides by a third of it, never line by line. With Reduce motion the
+  // sheet jumps, so every reading is where it settled.
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await ev((s) => localStorage.setItem('typist.settings.v4', JSON.stringify(s)), { ...base, machine: 'full' });
+  await p.reload({ waitUntil: 'networkidle0' }); await wait(300);
+  await ev(() => { typist.focus(); typist.select(0, typist.text().length); typist.insert('Top'); typist.select(0); });
+  await focusKey(); await wait(500);
+  const tops = [await sheetTop()];
+  for (let i = 0; i < 36; i++) { await p.keyboard.press('Enter'); await wait(25); tops.push(await sheetTop()); }
+  await wait(450);
+  for (let i = 0; i < 36; i++) { await p.keyboard.press('ArrowUp'); await wait(25); tops.push(await sheetTop()); }
+  await wait(450);
+  const moves = [];
+  for (let i = 1; i < tops.length; i++) if (tops[i] !== tops[i - 1]) moves.push(tops[i] - tops[i - 1]);
+  const lh = await ev(() => parseFloat(getComputedStyle(document.querySelector('.typist')).getPropertyValue('--lh')));
+  const caretOnScreen = await ev(() => { const r = document.querySelector('#input').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  check('A tall page slides in large steps and keeps the caret on screen', moves.length >= 1 && moves.length <= 8 && moves.every((d) => Math.abs(d) >= lh * 2) && caretOnScreen,
+    JSON.stringify({ moves, lh }));
+  check('The first line of a new page starts at the top of the page', (await ev(() => typist.selection().head)) === 0 && (await caretY()) - (await sheetTop()) < lh * 4);
+  await p.keyboard.press('Escape'); await wait(300);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+
+  // A page that fits is centred, whole.
+  const vp = p.viewport();
+  await p.setViewport({ width: 1280, height: 1400 });
+  await ev((s) => localStorage.setItem('typist.settings.v4', JSON.stringify(s)), { ...base, fontSize: 14 });
+  await p.reload({ waitUntil: 'networkidle0' }); await wait(300);
+  await focusKey(); await wait(500);
+  const fit = await ev(() => { const r = document.querySelector('#sheet').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(innerHeight - r.bottom) }; });
+  check('A page that fits the screen is shown whole and centred', fit.top > 0 && fit.bottom > 0 && Math.abs(fit.top - fit.bottom) <= 2, JSON.stringify(fit));
+  await p.keyboard.press('Escape'); await wait(300);
+  await p.setViewport(vp);
+  await ev((s) => localStorage.setItem('typist.settings.v4', JSON.stringify(s)), base);
+  await p.reload({ waitUntil: 'networkidle0' }); await wait(300);
+  await ev((m) => typist.load(m), saved);
+}
 console.log(results.join('\n'));
 console.log('page errors:', errs.length ? errs : 'none');
 await b.close();

@@ -100,6 +100,15 @@ check('Esc closes settings without leaving', !(await ev(() => q('#cardOv').class
 check('Typist keys do not reach the host', !(await ev(() => hostLog.docKeys.some((k) => k === 'Meta+.' || k === 'Escape'))), JSON.stringify(await ev(() => hostLog.docKeys)));
 await p.keyboard.down('Meta'); await p.keyboard.press('KeyP'); await p.keyboard.up('Meta');
 check('Other shortcuts reach the host (command palette)', await ev(() => hostLog.docKeys.includes('Meta+p')));
+// Focus mode in a pane: the first Esc leaves it and stays in Typist, the next returns to the editor.
+await ev(() => surface.focus());
+await p.keyboard.down('Meta'); await p.keyboard.down('Shift'); await p.keyboard.press('Enter'); await p.keyboard.up('Shift'); await p.keyboard.up('Meta');
+await wait(300);
+check('Shift+Cmd+Return turns on focus mode in the pane', await ev(() => surface.focused() && !hostLog.docKeys.includes('Meta+Shift+Enter')));
+await p.keyboard.press('Escape'); await wait(300);
+check('Esc leaves focus mode first, staying in Typist', !(await ev(() => surface.focused())) && (await ev(() => hostLog.exits)) === 0);
+await ev(() => surface.toggleFocus()); await wait(100);
+check('The host\'s Esc leaves focus mode too', await ev(() => surface.escape() && !surface.focused()) && (await ev(() => hostLog.exits)) === 0);
 await p.keyboard.press('Escape'); await wait(100);
 check('Esc with nothing open returns to the editor', (await ev(() => hostLog.exits)) === 1);
 

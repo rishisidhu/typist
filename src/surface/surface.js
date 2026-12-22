@@ -81,6 +81,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
   let S = readSettings(host.settings);
   const saveSettings = () => host.saveSettings?.({ ...S });
+  /* Focus mode leaves only the paper. It is never saved and never changes a setting: these two
+     read the settings through it, so leaving focus mode restores exactly what was there. */
+  let focus = false;
+  const machineNow = () => (focus ? 'focus' : S.machine);
+  const eraserNow = () => (focus ? 'vanish' : S.backspace);
 
   const SCHEMA = [
     ['sec', 'Typebar & carriage'],
@@ -210,13 +215,14 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     root.setProperty('--pool-y', Math.round(TYPE_Y + LH * .5) + 'px');
     const cl = el.classList;
     cl.toggle('show-caret', S.showCaret);
-    cl.toggle('no-lamp', !S.lamp);
+    cl.toggle('no-lamp', !S.lamp || focus);
     cl.toggle('no-lamp-head', !S.lampHead);
     cl.toggle('lamp-wide', S.lampShape === 'wide');
-    cl.toggle('machine-roller', S.machine === 'roller');
-    cl.toggle('machine-paper', S.machine === 'paper');
+    cl.toggle('machine-roller', machineNow() === 'roller');
+    cl.toggle('machine-paper', machineNow() === 'paper');
+    cl.toggle('focus-mode', focus);
     // Paper only: the sheet spans the whole screen and the text block is centred on it.
-    if (S.machine === 'paper') {
+    if (machineNow() === 'paper') {
       PADL = Math.max(0, (page.clientWidth - ms.cols * CW) / 2);
     } else PADL = CW * border();
     sheet.style.setProperty('--side', PADL + 'px');
@@ -313,8 +319,31 @@ export function createSurface({ mount, shadow = false, host = {} }) {
 
   /* ---------------- paper roll: the caret line always sits on the roller ---------------- */
   let roll = null, mouseDown = false, scrollY = 0;
+  /** Where the paper should be for a caret line at `lineTopPx`. */
+  function scrollFor(lineTopPx) {
+    return focus ? focusScroll(lineTopPx) : Math.max(0, lineTopPx - TYPE_Y);
+  }
+  /* In focus mode the sheet lies still and the caret moves across it. A page that fits is centred.
+     A taller one shows from its top, and when the caret nears the bottom of the screen the sheet
+     slides up by a third of the screen (down again when the caret goes above the top), never line
+     by line. `focusY` is where it was last put. */
+  let focusY = null;
+  const FOCUS_SLIDE_MS = 320;
+  function focusScroll(lineTopPx) {
+    const full = (PAGE_LINES + 4.4) * LH, sheetTop = PAD + (pages[curPage][0] - 2.2) * LH;
+    const gap = Math.max(16, Math.round(LH * .75));
+    if (full + 2 * gap <= H()) return (focusY = sheetTop - Math.round((H() - full) / 2));
+    const lo = sheetTop - gap, hi = sheetTop + full + gap - H(), step = Math.max(LH, Math.round(H() / 3)), zone = LH * 2;
+    const clamp = (v) => Math.max(lo, Math.min(hi, v));
+    let y = clamp(focusY ?? lo);
+    while (lineTopPx + LH - y > H() - zone && y < hi) y = clamp(y + step);
+    while (lineTopPx - y < zone && y > lo) y = clamp(y - step);
+    return (focusY = y);
+  }
+  /** Where the caret line is on screen once the paper has moved there. */
+  const caretScreenY = () => (focus ? caretPos.top - (focusY ?? scrollY) : Math.min(caretPos.top, TYPE_Y));
   function rollTo(lineTopPx, dur) {
-    const target = Math.max(0, lineTopPx - TYPE_Y);
+    const target = scrollFor(lineTopPx);
     if (roll) win.cancelAnimationFrame(roll.raf);
     if (!motion || dur <= 0 || Math.abs(target - scrollY) < 1) { roll = null; setScroll(target); return; }
     const from = scrollY, t0 = win.performance.now();
@@ -347,10 +376,10 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const behindRoller = ROLLER_Y + 10 + scrollY - sheetTop;
     // Nothing hides the area below a slim roller, so there the paper reaches down under the lines that
     // follow the typing line, with a margin that opens as they come out. Both lie in the shade.
-    const after = S.machine === 'roller' ? Math.max(0, PAD + end * LH - scrollY - (TYPE_Y + LH)) : 0;
+    const after = machineNow() === 'roller' ? Math.max(0, PAD + end * LH - scrollY - (TYPE_Y + LH)) : 0;
     const hang = after ? after + Math.min(after, LH * 1.5) : 0;
     const height = Math.max(0, Math.min(full, Math.max(behindRoller, TYPE_Y + LH + hang + scrollY - sheetTop)));
-    sheet.style.height = (S.machine === 'paper' ? full + 4000 + H() : height) + 'px';
+    sheet.style.height = (machineNow() === 'paper' ? full + 4000 + H() : focus ? full : height) + 'px';
     below.style.height = (after ? Math.max(0, sheetTop + height - scrollY - ROLLER_Y) : 0) + 'px';
     dim.style.opacity = String(Math.min(1, after / (LH * 3)));
   }
@@ -388,7 +417,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!noRoll && !startedTurn) {
       // the live line is always the one sitting on the roller
       if (instant) rollTo(caret.top, 0);
-      else if (lineChanged || Math.abs(scrollY - (caret.top - TYPE_Y)) > 1) rollTo(caret.top, S.rollMs);
+      else if (lineChanged || Math.abs(scrollY - scrollFor(caret.top)) > 1) rollTo(caret.top, focus ? FOCUS_SLIDE_MS : S.rollMs);
     }
     renderCaret();
     return caret;
@@ -399,8 +428,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     caretEl.style.transform = `translate(${c.left - 1}px, ${c.top}px)`;
     caretEl.classList.toggle('on', selFrom() === selTo() && !composition);
     caretEl.getAnimations().forEach((a) => { a.currentTime = 0; });   // blink restarts on every move
-    const screenTop = Math.min(c.top, TYPE_Y);
-    input.style.transform = `translate(${c.left}px, ${screenTop}px)`;
+    input.style.transform = `translate(${c.left}px, ${caretScreenY()}px)`;
   }
 
   /* ---------------- turning the roller (trackpad / wheel) ----------------
@@ -499,7 +527,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     const r = page.getBoundingClientRect(), box = el.getBoundingClientRect();
     const cx = r.left - box.left + c.left + c.width / 2;
     const hitTop = r.top - box.top + c.top - scrollY + LH * .5 - 7;  // slug centred on the letter at impact
-    const len = ROLLER_Y + (S.machine === 'roller' ? 18 : 40) - hitTop;   // bar foot stays hidden in the machine
+    const len = ROLLER_Y + (machineNow() === 'roller' ? 18 : 40) - hitTop;   // bar foot stays hidden in the machine
     const travel = Math.min(LH * S.tapDepth, ROLLER_Y - hitTop + 8);  // at rest the slug is just behind the roller
     bar.getAnimations().forEach((a) => a.cancel());   // a new key always wins: no backlog
     bar.classList.toggle('white', white);
@@ -514,7 +542,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   }
 
   function strike(c) {
-    if (!motion) return;
+    if (!motion || focus) return;   // in focus mode there is no typebar: letters simply appear
     moveGuide(c.left, Math.min(40, S.glideMs));          // guide is already here in normal typing
     flick(c, S.strikeMs);
     const g = ghost(c.ch, c.left, c.top, 'stamp');      // darker copy of the glyph, faded out after impact
@@ -545,7 +573,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!motion) return false;
     const segs = segments(chars);
     if (!segs.length) return false;
-    if (S.backspace === 'vanish') { vanish(segs); return false; }
+    if (eraserNow() === 'vanish') { vanish(segs); return false; }
     fluid(segs, linger); return true;
   }
 
@@ -645,7 +673,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function applyPage() {
     const [start] = pages[curPage];
     // In paper-only mode the sheet also extends above the page, so no desk shows at the top.
-    const extra = S.machine === 'paper' ? 4000 : 0;
+    const extra = machineNow() === 'paper' ? 4000 : 0;
     sheet.style.top = (PAD + (start - 2.2) * LH - extra) + 'px';
     sheet.style.setProperty('--sheet-extra', extra + 'px');
     sheet.dataset.page = pages.length > 1 ? String(curPage + 1) : '';
@@ -739,7 +767,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   async function turnPage(dir) {
     turning = true;
     sfx.feed();
-    const fade = S.machine === 'roller';   // only the slim roller leaves the area below the paper uncovered
+    const fade = machineNow() === 'roller';   // only the slim roller leaves the area below the paper uncovered
     const outFrames = dir > 0
       ? [{ translate: '0 0' }, { translate: '0 -100cqh' }]
       : [{ translate: '0 0', opacity: 1 }, { translate: '0 40cqh', opacity: fade ? 0 : 1 }];
@@ -749,7 +777,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     curPage = pageOfLine(caretPos.line);
     applyPage(); rollTo(caretPos.top, 0);
     const from = dir < 0 ? { translate: '0 -100cqh', opacity: 1 }
-      : S.machine === 'roller' ? { translate: '0 18px', opacity: 0 }   // nothing hides the area below a slim roller
+      : machineNow() === 'roller' ? { translate: '0 18px', opacity: 0 }   // nothing hides the area below a slim roller
       : { translate: '0 40cqh', opacity: 1 };
     const ins = paperLayers().map((el) => el.animate([from, { translate: '0 0', opacity: 1 }],
       { duration: 460, easing: 'cubic-bezier(.2,.7,.3,1)' }));
@@ -1199,7 +1227,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   function placeSuggest() {
     const box = el.getBoundingClientRect(), r = page.getBoundingClientRect();
     const at = caretAt(suggest.start), left = at.line === caretPos.line ? at.left : PADL;
-    const top = r.top - box.top + Math.min(caretPos.top, TYPE_Y), h = slip.offsetHeight, w = slip.offsetWidth;
+    const top = r.top - box.top + caretScreenY(), h = slip.offsetHeight, w = slip.offsetWidth;
     const y = top + LH + 8 + h <= H() - 8 ? top + LH + 8 : Math.max(8, top - h - 6);
     const x = Math.max(12, Math.min(r.left - box.left + left - 28, W() - w - 12));
     slip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -1273,10 +1301,11 @@ export function createSurface({ mount, shadow = false, host = {} }) {
   /** Geometry of the holder: beside the machine if there is room, otherwise a card over the right margin. */
   function placeHolder() {
     const pageR = page.getBoundingClientRect(), box = el.getBoundingClientRect();
-    const pageW = S.machine === 'paper' ? (ms.cols + 2 * BORDER) * CW : pageR.width;
+    const pageW = machineNow() === 'paper' ? (ms.cols + 2 * BORDER) * CW : pageR.width;
     const free = (W() - pageW) / 2 - 36;
     // Beside the machine only if the type there can be at least 8px; otherwise a card over the page.
-    const beside = S.machine !== 'paper' && free >= 8 * COLS_WITH_MARGINS * CH_RATIO;
+    // Focus mode has no machine to stand beside.
+    const beside = machineNow() !== 'paper' && !focus && free >= 8 * COLS_WITH_MARGINS * CH_RATIO;
     holder.classList.toggle('beside', beside);
     const fsFor = (w) => w / (COLS_WITH_MARGINS * CH_RATIO);
     const fs = Math.max(7, Math.min(FS * .78, fsFor(beside ? free : Math.min(W() * .46, 520)), (H() * .78) / ((PAGE_LINES + 7) * 1.6)));
@@ -1464,10 +1493,35 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (!panel.classList.contains('open')) focusInput();
   }
   function toggleEraser() {
+    if (focus) { toast('Focus mode uses vanishing ink'); return; }
     S.backspace = S.backspace === 'fluid' ? 'vanish' : 'fluid'; commit(); buildPanel();
     toast(S.backspace === 'fluid' ? 'Eraser: correction fluid' : 'Eraser: vanishing ink');
   }
   function toggleFullscreen() { doc.fullscreenElement ? doc.exitFullscreen() : el.requestFullscreen(); }
+  /* Focus mode and fullscreen are one state: turning focus mode on enters fullscreen, and leaving
+     fullscreen (Esc, or the system's own controls) turns it off. Fullscreen that was on before
+     focus mode stays on after it. A window that refuses fullscreen still gets focus mode. */
+  let focusMadeFullscreen = false;
+  function setFocus(want) {
+    if (want === focus) return;
+    focus = want; focusY = null;
+    closeCard(); closePicker(); hideHint(); panel.classList.remove('open');
+    if (want && !doc.fullscreenElement && el.requestFullscreen) {
+      focusMadeFullscreen = true;
+      el.requestFullscreen().catch(() => { focusMadeFullscreen = false; });
+    } else if (!want && focusMadeFullscreen) {
+      focusMadeFullscreen = false;
+      if (doc.fullscreenElement) doc.exitFullscreen().catch(() => {});
+    }
+    apply();
+    if (held) placeHolder();
+    toast(want ? 'Focus mode · esc to leave' : 'Focus mode off');
+    focusInput();
+  }
+  const toggleFocus = () => setFocus(!focus);
+  on(doc, 'fullscreenchange', () => {
+    if (!doc.fullscreenElement) { focusMadeFullscreen = false; if (focus) setFocus(false); }
+  });
   function exit() { saveNow(); host.exit?.(); }
   // Keys are handled on the surface only. A key Typist uses is stopped here so the host does not
   // act on it as well; every other key continues to the host (Obsidian's command palette, etc.).
@@ -1485,12 +1539,14 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (holderOpen() && holder.matches(':hover') && !mod(e) && !e.shiftKey && /^(Arrow(Up|Down|Left|Right)|Page(Up|Down))$/.test(e.key)) {
       handled(e); turnHeld(/Up|Left/.test(e.key) ? -1 : 1); return;
     }
+    if (e.key === 'Escape' && focus) { handled(e); setFocus(false); return; }
     if (EMBED && e.key === 'Escape') { handled(e); exit(); return; }
     if (mod(e) && e.code === 'Period') { handled(e); openCard(); return; }
     if (mod(e) && e.code === 'KeyO') { handled(e); openPicker(); return; }
     if (mod(e) && e.altKey && e.code === 'KeyN') { handled(e); newPage(); return; }
     if (mod(e) && e.shiftKey && e.code === 'KeyE') { handled(e); toggleEraser(); return; }
     if (mod(e) && e.shiftKey && e.code === 'KeyF') { handled(e); toggleFullscreen(); return; }
+    if (mod(e) && e.shiftKey && !e.altKey && e.key === 'Enter') { handled(e); toggleFocus(); return; }
     if (e.target !== input) return;
     hideHint();
     if (!mod(e)) dimHolder();
@@ -1549,7 +1605,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       return true;
     }
     if (k === 'Backspace' || k === 'Delete') {
-      if (S.backspace === 'fluid') sfx.soft();
+      if (eraserNow() === 'fluid') sfx.soft();
       erase(k === 'Backspace' ? -1 : 1, lineKey ? 'line' : (word || (!MAC && e.ctrlKey)) ? 'word' : 'char');
       return true;
     }
@@ -1698,6 +1754,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     if (act === 'sheets') openPicker();
     else if (act === 'new') { focusInput(); newPage(); }
     else if (act === 'settings') openCard();
+    else if (act === 'focus') setFocus(true);
     else if (act === 'exit') exit();
   });
 
@@ -1777,6 +1834,7 @@ export function createSurface({ mount, shadow = false, host = {} }) {
       if (isOpen(cardOv)) { closeCard(); return true; }
       if (suggestOpen()) { dismissSuggest(); return true; }
       if (holderOpen()) { closeHolder(); return true; }
+      if (focus) { setFocus(false); return true; }
       return false;
     },
     newPage: () => { focusInput(); newPage(); },
@@ -1784,6 +1842,9 @@ export function createSurface({ mount, shadow = false, host = {} }) {
     /** Move the margins: 1 for longer lines, -1 for shorter. */
     moveMargins(dir) { setCols(pageCols() + dir * 2); say(`${pageCols()} letters a line`); saveSettings(); showHint(1800); },
     toggleFullscreen,
+    toggleFocus,
+    /** Whether focus mode is on. */
+    focused: () => focus,
     destroy() {
       if (destroyed) return;
       destroyed = true;

@@ -70,7 +70,7 @@ export interface Surface {
   settings(): Settings;
   togglePages(): void;
   toggleSettings(): void;
-  /** Close whatever is open over the page; false if nothing was open. */
+  /** Close whatever is open over the page, then leave focus mode; false if neither applied. */
   escape(): boolean;
   newPage(): void;
   toggleEraser(): void;
@@ -79,6 +79,10 @@ export interface Surface {
   /** Take over settings changed elsewhere, without saving them again. */
   setSettings(settings: Settings): void;
   toggleFullscreen(): void;
+  /** Only the paper, in fullscreen. Never saved; leaving it restores everything as it was. */
+  toggleFocus(): void;
+  /** Whether focus mode is on. */
+  focused(): boolean;
   destroy(): void;
 }
 

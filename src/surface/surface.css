@@ -494,6 +494,10 @@
 #ruler.drag .count, #ruler .stop:hover ~ .count { opacity: 1; }
 #toast { bottom: 36px; opacity: 0; transition: opacity .3s; color: rgba(236,226,210,.8); }
 #toast.on { opacity: 1; }
+/* ---------- focus mode: only the paper, evenly lit, on a muted desk ---------- */
+.typist.focus-mode { --room: #a69d8f; }
+.typist.focus-mode :is(#machine, #slot, #tguide, #armLayer, #hint, #sizer, #ruler, #below, #dim) { display: none; }
+.typist.focus-mode #toast { color: rgba(38,34,29,.62); }
 #panel kbd { font: 11px ui-monospace, monospace; background: #3a332c; border-radius: 4px; padding: 1px 5px; }
 
 /* ---------- overlays: settings card + sheet stack ---------- */

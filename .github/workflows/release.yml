@@ -1,5 +1,5 @@
 # Pushing a tag such as 0.1.0 builds the plugin and drafts a GitHub release with its files.
-# The tag must match the version in manifest.json.
+# The tag must match the version in manifest.json, with no "v" in front: Obsidian looks it up by that name.
 name: Release
 
 on:
@@ -15,8 +15,8 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Check that the tag matches the manifest

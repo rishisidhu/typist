@@ -213,6 +213,10 @@ Pushing a tag that matches the version in `manifest.json` builds the plugin and 
 
 Set `CHROME_PATH` if Chrome is not in the default macOS location.
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [MIT](LICENSE)

@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in Typist doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: typist
+    attributes:
+      label: Typist version
+      description: Settings → Community plugins
+      placeholder: "0.1.5"
+    validations:
+      required: true
+  - type: input
+    id: obsidian
+    attributes:
+      label: Obsidian version
+      description: Settings → General
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and theme
+      placeholder: "macOS 15, default theme"
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots or anything else
+      description: A screenshot or short recording helps if the problem is something you see. Please don't share notes you would rather keep private.

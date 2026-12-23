@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest something for Typist.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What were you trying to write, and where did Typist get in the way?
+    validations:
+      required: true
